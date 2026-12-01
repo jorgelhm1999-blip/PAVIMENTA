@@ -11,6 +11,8 @@ Copy-Item VERSION dist/PAVIMENTA/VERSION
 New-Item -ItemType Directory -Force dist/PAVIMENTA/Ejemplos | Out-Null
 python -c "from pavimenta.demo import create_demo; from pavimenta import __version__; create_demo(f'dist/PAVIMENTA/Ejemplos/Glorieta_{__version__}.dxf')"
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el ejemplo' }
+python -c "from pavimenta.demo import create_open_demo; from pavimenta import __version__; create_open_demo(f'dist/PAVIMENTA/Ejemplos/Glorieta_contorno_abierto_{__version__}.dxf')"
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el ejemplo de contorno abierto' }
 # Launching a windowed frozen executable requires waiting explicitly in PowerShell.
 $marker = Join-Path (Get-Location) 'build/frozen_smoke.json'
 Remove-Item $marker -ErrorAction SilentlyContinue

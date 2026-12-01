@@ -48,7 +48,7 @@ def read_project(path):
     path = Path(path).resolve()
     payload = json.loads(path.read_text(encoding="utf-8"))
     if payload.get("format") != "PAVIMENTA" or payload.get("version") != 1:
-        raise ValueError("El archivo no es un proyecto PAVIMENTA V1 compatible.")
+        raise ValueError("El archivo no es un proyecto PAVIMENTA compatible.")
     source = (path.parent / payload["source"]).resolve()
     if not source.is_file():
         raise ValueError("No se encuentra el CAD de origen del proyecto. Colócalo de nuevo junto al proyecto, en su ubicación original.")

@@ -109,38 +109,67 @@ def _noded(lines, grid):
     return union_all([line.geometry for line in lines], grid_size=grid)
 
 
+def open_endpoints(geometry):
+    """Only graph vertices of degree one; closed rings have no open ends."""
+    counts = defaultdict(int)
+    for line in line_parts(geometry):
+        counts[tuple(line.coords[0])] += 1
+        counts[tuple(line.coords[-1])] += 1
+    return [Point(coords) for coords, count in counts.items() if count == 1]
+
+
 def analyze(drawing, settings, extra_lines=()):
     settings.validate()
     lines, moved, max_move = repair_endpoints(drawing.lines + list(extra_lines), settings.tolerance)
     warnings = list(drawing.warnings)
     grid = max(1e-8, min(settings.curve_error, settings.tolerance or settings.curve_error) / 1000)
     contour = [line for line in lines if line.category == "CONTORNO"]
-    if not contour:
-        raise ValueError("No se ha encontrado CONTORNO_LIN. Añade un contorno cerrado en el CAD y vuelve a abrirlo.")
-    cp, cc, cd, ci = polygonize_full(line_parts(_noded(contour, grid)))
-    if cc.length + cd.length + ci.length > grid * 10:
-        raise ValueError("CONTORNO_LIN tiene tramos abiertos o inválidos. Ciérralo en CAD o añade cierres de CONTORNO en la vista previa y vuelve a analizar.")
+    contour_network = _noded(contour, grid)
+    cp, cc, cd, ci = polygonize_full(line_parts(contour_network))
     contour_faces = list(get_parts(cp))
-    if not contour_faces:
-        raise ValueError("CONTORNO_LIN no encierra ninguna superficie. Revisa cierres y unidades.")
+    contour_complete = bool(contour_faces) and cc.length + cd.length + ci.length <= grid * 10
     # Exterior shells produce odd/even nesting: nested contour loops are exclusions.
     shells = [Polygon(p.exterior) for p in contour_faces]
-    domain = union_all([p for p in contour_faces if sum(s.covers(p.representative_point()) for s in shells) % 2])
-    noded = union_all([_noded(lines, grid), domain.boundary], grid_size=grid)
-    noded = noded.intersection(domain)
+    included, excluded = [], []
+    for p in contour_faces:
+        (included if sum(s.covers(p.representative_point()) for s in shells) % 2 else excluded).append(p)
+    domain = union_all(included)
+    network = _noded(lines, grid)
+    if contour_complete:
+        noded = union_all([network, domain.boundary], grid_size=grid).intersection(domain)
+    else:
+        # Never invent an outer boundary (envelope, hull or giant rectangle).
+        # Locally bounded regions remain usable even when the global limit is
+        # open. Their union is a working area, explicitly NOT a verified limit.
+        noded = network
+        if contour:
+            warnings.insert(0, "CONTORNO_LIN está abierto o incompleto. Puedes asignar los recintos cerrados disponibles; el límite global aún no está verificado. Añade cierres de CONTORNO para completarlo.")
+        else:
+            warnings.insert(0, "No se ha encontrado CONTORNO_LIN. Puedes asignar recintos cerrados locales; el límite global de la actuación no está verificado.")
     polys, cuts, dangles, invalid = polygonize_full(line_parts(noded))
     threshold = settings.min_area / settings.meters_per_unit**2
-    all_faces = [p for p in get_parts(polys) if domain.covers(p.representative_point())]
+    exclusions = union_all(excluded)
+    all_faces = [p for p in get_parts(polys)
+                 if (not contour_complete or domain.covers(p.representative_point()))
+                 and not exclusions.covers(p.representative_point())]
+    if not contour_complete:
+        domain = union_all(all_faces)
     # Retain tiny faces to make omissions explicit; they remain unassigned.
     all_faces.sort(key=lambda p: (-p.area, p.centroid.x, p.centroid.y))
     faces = [Face(i+1, p) for i, p in enumerate(all_faces)]
     if not faces:
-        raise ValueError("No se han podido formar recintos dentro del contorno.")
+        warnings.append("Todavía no hay recintos cerrados. Añade un cierre entre los extremos de una zona; cada cierre recalcula los recintos automáticamente.")
     if moved:
         warnings.append(f"Ajustados {moved} extremos en la copia de cálculo; desplazamiento máximo {max_move * settings.meters_per_unit:.4f} m.")
-    issues = line_parts(union_all([cuts, dangles, invalid]))
+    issues = line_parts(union_all([cuts, dangles, invalid, cc, cd, ci]))
+    # Keep contour-specific gaps visible even if their endpoint happens to meet
+    # a pavement edge. Other lines use the full network's actual open vertices.
+    issue_points = {tuple(p.coords[0]): p for p in open_endpoints(noded) + open_endpoints(contour_network)}
+    for part in get_parts(invalid):
+        if not part.is_empty:
+            issue_points[tuple(part.centroid.coords[0])] = part.centroid
     if issues:
-        warnings.append(f"{len(issues)} tramos abiertos o sin recinto (rojo). Pueden permitir que dos pavimentos se unan.")
+        warnings.append(f"{len(issues)} tramos sin participar en un recinto. Los marcadores rojos señalan extremos abiertos; las líneas normales conservan su color.")
     tiny = sum(f.geometry.area < threshold for f in faces)
     if tiny:
         warnings.append(f"{tiny} recintos inferiores al área mínima: se conservan sin propuesta para su revisión.")
@@ -170,7 +199,8 @@ def analyze(drawing, settings, extra_lines=()):
             adjacency[i].append((j, labels))
             adjacency[j].append((i, labels))
 
-    analysis = Analysis(faces, domain, lines, issues, warnings, dict(adjacency), settings)
+    analysis = Analysis(faces, domain, lines, issues, warnings, dict(adjacency), settings,
+                        contour_complete, list(issue_points.values()))
     propose(analysis)
     warnings.append("Las propuestas son orientativas. Revisa y confirma los recintos antes de exportar; una capa no define por sí sola el lado del pavimento.")
     return analysis
@@ -190,7 +220,7 @@ def propose(analysis, road_face=None):
     seeds = [(i, f.material) for i, f in enumerate(faces) if f.confirmed and f.material not in {"SIN ASIGNAR", "EXCLUIR"}]
     if road_face is not None:
         seeds.append((road_face, "CALZADA"))
-    elif not seeds:
+    elif not seeds and analysis.contour_complete:
         candidates = [i for i, f in enumerate(faces) if f.geometry.area >= threshold and
                       any("ACERA" in labels for _, labels in analysis.adjacency.get(i, []))]
         if candidates:

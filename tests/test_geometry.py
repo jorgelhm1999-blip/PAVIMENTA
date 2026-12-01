@@ -62,16 +62,23 @@ def test_disjoint_contours_are_not_filled_between():
 
 def test_no_fallback_to_bounding_box_on_open_contour():
     d = drawing([tagged([(0,0),(10,0),(10,10),(0,10)],"CONTORNO")])
-    with pytest.raises(ValueError,match="CONTORNO_LIN"):
-        analyze(d,Settings())
+    partial = analyze(d,Settings())
+    assert not partial.contour_complete
+    assert partial.faces == []
+    assert partial.domain.is_empty
+    assert len(partial.issue_points) == 2
     a = analyze(d,Settings(),[tagged([(0,10),(0,0)],"CONTORNO")])
     assert a.domain.area == 100
+    assert a.contour_complete
 
 
 def test_closed_piece_does_not_hide_unclosed_second_contour():
     d = drawing([rectangle(0,0,10,10),tagged([(20,0),(30,0),(30,10)],"CONTORNO")])
-    with pytest.raises(ValueError,match="abiertos"):
-        analyze(d,Settings())
+    a = analyze(d,Settings())
+    assert not a.contour_complete
+    assert len(a.faces) == 1
+    assert a.domain.area == 100
+    assert any("límite global" in message for message in a.warnings)
 
 
 def test_endpoint_to_segment_snap_and_no_large_gap_repair():
@@ -221,3 +228,73 @@ def test_tiny_circle_is_not_collapsed_by_curve_tolerance():
     from shapely.geometry import Polygon
     assert len(points) >= 9
     assert Polygon([(p.x,p.y) for p in points]).area > 0
+
+
+def test_closed_islet_with_open_global_limit_is_assignable_and_exportable(tmp_path):
+    # Regression of the screenshot: open outer limit, two closed central rings.
+    d = drawing([tagged([(0,0),(100,0),(100,100),(0,100)],"CONTORNO"),
+                 SourceLine(Point(50,50).buffer(10,quad_segs=32).exterior,"ISLETA"),
+                 SourceLine(Point(50,50).buffer(12,quad_segs=32).exterior,"ACERA")])
+    a = analyze(d,Settings())
+    assert not a.contour_complete
+    assert len(a.faces) == 2
+    assert a.domain.area == pytest.approx(Point(50,50).buffer(12,quad_segs=32).area,abs=1e-3)
+    island = next(f for f in a.faces if f.geometry.covers(Point(50,50)))
+    assert island.material == "ISLETA"
+    assert not any(f.material == "CALZADA" for f in a.faces)
+    # Only the two actual open contour endpoints are markers, never the circles.
+    assert len(a.issue_points) == 2
+    assert all(p.x == 0 for p in a.issue_points)
+    island.confirmed = True
+    output = tmp_path/"isleta.dxf"
+    assert export_hatches(a,output) == 1
+    assert ezdxf.readfile(output).modelspace().query("HATCH")[0].dxf.layer == "PAV_SOMB_ISLETA"
+
+
+def test_manual_closure_creates_local_face_before_global_contour_is_closed():
+    d = drawing([tagged([(0,0),(100,0),(100,100)],"CONTORNO"),
+                 tagged([(20,20),(40,20),(40,30),(20,30)],"APARCAMIENTO")])
+    before = analyze(d,Settings())
+    assert before.faces == []
+    closure = tagged([(20,30),(20,20)],"CIERRE")
+    after = analyze(d,Settings(),[closure])
+    assert not after.contour_complete
+    assert len(after.faces) == 1
+    assert after.faces[0].geometry.area == 200
+    assert after.faces[0].material == "SIN ASIGNAR"
+
+
+def test_absent_contour_retains_only_bounded_local_regions():
+    a = analyze(drawing([rectangle(5,5,10,10,"ISLETA"),
+                         tagged([(-100,-100),(100,100)],"ACERA")]),Settings())
+    assert not a.contour_complete
+    assert a.faces
+    assert a.domain.area == pytest.approx(25)
+
+
+def test_partial_contour_still_respects_known_nested_exclusion():
+    d = drawing([rectangle(0,0,20,20),rectangle(5,5,10,10),
+                 tagged([(30,0),(40,0)],"CONTORNO")])
+    a = analyze(d,Settings())
+    assert not a.contour_complete
+    assert a.domain.area == pytest.approx(375)
+    assert not any(f.geometry.covers(Point(7,7)) for f in a.faces)
+
+
+@pytest.mark.parametrize("layer",["APARCAM_LIN","XREF|APARCAM_LIN","APARCAMIENTO_LIN"])
+def test_corrected_parking_layer_and_legacy_alias(tmp_path,layer):
+    doc = ezdxf.new("R2018")
+    doc.layers.new(layer)
+    doc.modelspace().add_lwpolyline([(0,0),(10,0),(10,5),(0,5)],close=True,dxfattribs={"layer":layer})
+    source = tmp_path/"parking.dxf"
+    doc.saveas(source)
+    loaded = load_drawing(source,Settings())
+    assert len(loaded.lines) == 1
+    assert loaded.lines[0].category == "APARCAMIENTO"
+    a = analyze(loaded,Settings())
+    assert a.faces[0].material == "APARCAMIENTO"
+
+
+def test_old_project_settings_use_corrected_parking_name():
+    s = Settings(layer_map={"APARCAMIENTO_LIN":"APARCAMIENTO"})
+    assert s.layer_map == {"APARCAM_LIN":"APARCAMIENTO"}

@@ -14,13 +14,16 @@ CATEGORIES = {
 }
 DEFAULT_LAYERS = {k + "_LIN": k for k in CATEGORIES
                   if k not in {"CALZADA", "SIN ASIGNAR", "EXCLUIR"}}
+DEFAULT_LAYERS["APARCAM_LIN"] = DEFAULT_LAYERS.pop("APARCAMIENTO_LIN")
 DEFAULT_LAYERS["CONTORNO_LIN"] = "CONTORNO"
 DEFAULT_LAYERS["CIERRE_LIN"] = "CIERRE"
 
 
 def normalize_layer(name):
     # XREF|CAPA and nested XREF|XREF|CAPA are common in project drawings.
-    return " ".join(name.rsplit("|", 1)[-1].strip().upper().split())
+    normalized = " ".join(name.rsplit("|", 1)[-1].strip().upper().split())
+    # Keep projects made with V1/V2 compatible with the corrected layer name.
+    return {"APARCAMIENTO_LIN": "APARCAM_LIN"}.get(normalized, normalized)
 
 
 @dataclass
@@ -30,6 +33,9 @@ class Settings:
     min_area: float = 0.01
     meters_per_unit: float = 1.0
     layer_map: dict = field(default_factory=lambda: dict(DEFAULT_LAYERS))
+
+    def __post_init__(self):
+        self.layer_map = {normalize_layer(k): v for k, v in self.layer_map.items()}
 
     def validate(self):
         if self.tolerance < 0 or self.curve_error <= 0 or self.min_area < 0:
@@ -73,6 +79,8 @@ class Analysis:
     warnings: list[str]
     adjacency: dict
     settings: Settings
+    contour_complete: bool = True
+    issue_points: list = field(default_factory=list)
 
     def area(self, face):
         return face.geometry.area * self.settings.meters_per_unit ** 2

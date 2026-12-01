@@ -28,10 +28,19 @@ def create_demo(destination):
     msp.add_circle((x0, y0), 13, dxfattribs={"layer": "ISLETA_LIN"})
     poly([(-62, -1), (-36, -1), (-34, 1)], "ISLETA_LIN")
     poly([(37, -1), (64, -1), (37, 1)], "MEDIANA_LIN")
-    poly([(40, 8), (76, 8), (76, 13), (40, 13)], "APARCAMIENTO_LIN")
+    poly([(40, 8), (76, 8), (76, 13), (40, 13)], "APARCAM_LIN")
     poly([(-78, 13), (-40, 13), (-40, 16), (-78, 16)], "CARRIL BICI_LIN")
     # Paint and axes should be ignored even when they cross the road.
     msp.add_line((x0-85, y0), (x0-36, y0), dxfattribs={"layer": "0"})
     for x in range(-76, -70):
         msp.add_line((x0+x, y0-8), (x0+x, y0+8))
     doc.saveas(Path(destination))
+
+
+def create_open_demo(destination):
+    """Same drawing with an intentionally incomplete global project limit."""
+    create_demo(destination)
+    doc = ezdxf.readfile(destination)
+    for entity in doc.modelspace().query('LWPOLYLINE[layer=="CONTORNO_LIN"]'):
+        entity.closed = False
+    doc.saveas(destination)

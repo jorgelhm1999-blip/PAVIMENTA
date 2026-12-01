@@ -1,15 +1,17 @@
-PAVIMENTA V2 · BETA PARA WINDOWS 10/11, 64 BITS
+PAVIMENTA V3 · BETA PARA WINDOWS 10/11, 64 BITS
 
 1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
    No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
 2. Prueba «Ejemplo» para conocer el flujo. Es una glorieta de prueba sintética.
 3. Abre tu DXF, o un DWG si tienes instalado ODA File Converter.
    Ajustes permite seleccionar ODAFileConverter.exe y las unidades del dibujo.
-4. El límite CONTORNO_LIN debe estar cerrado. Puedes añadir cierres manuales.
+4. Si CONTORNO_LIN está abierto, ya puedes asignar los recintos que sí
+   estén cerrados. Añade cierres manuales para completar otras zonas.
 5. Revisa las propuestas. Si la calzada propuesta no es correcta, elige
    «Marcar calzada y recalcular propuestas» y haz clic en ella.
 6. Elige «Asignar · Acera», «Asignar · Isleta», etc. y pulsa los recintos
-   que quieras corregir. Los bordes discontinuos significan sin confirmar.
+   que quieras corregir: se sombrean y confirman al instante. Los bordes
+   discontinuos significan sin confirmar. Círculos rojos: extremos abiertos.
 7. Confirma los pavimentos revisados. Los recintos «Sin asignar» se omiten.
    «Excluir» sirve para espacios que no se deben sombrear.
 8. Exporta DXF/DWG. Se crean sombreados HATCH reales y límites cerrados
@@ -21,11 +23,18 @@ PAVIMENTA V2 · BETA PARA WINDOWS 10/11, 64 BITS
     las asignaciones: el programa comprueba su huella SHA-256.
 
 CAPAS PREDETERMINADAS
-ACERA_LIN / ISLETA_LIN / MEDIANA_LIN / APARCAMIENTO_LIN
+ACERA_LIN / ISLETA_LIN / MEDIANA_LIN / APARCAM_LIN
 CARRIL BICI_LIN / CONTORNO_LIN
 CIERRE_LIN se admite como separador sin pavimento propio.
 Se pueden cambiar los nombres desde Ajustes. Se ignoran mayúsculas,
 espacios sobrantes y prefijos de referencia externa «XREF|» en los nombres.
+
+COMPROBACIÓN RÁPIDA DE V3
+Abre Ejemplos/Glorieta_contorno_abierto_V3.dxf. Aunque el límite esté
+abierto, elige «Asignar · Isleta» y pulsa en el círculo central: se sombrea.
+APARCAMIENTO_LIN sigue funcionando como alias de APARCAM_LIN.
+Con contorno abierto, la exportación avisa de que el límite global no se
+ha verificado: solo se exportan los recintos locales confirmados.
 
 CONTROLES
 Rueda: zoom. Botón derecho o central arrastrado: desplazamiento.
@@ -33,7 +42,7 @@ Rueda: zoom. Botón derecho o central arrastrado: desplazamiento.
 «Añadir cierre»: dos clics con ajuste a bordes cercanos. «Cerrar CONTORNO»
 permite completar su límite. Son cierres de cálculo y no alteran el origen.
 
-LÍMITES CONOCIDOS DE LA V2
+LÍMITES CONOCIDOS DE LA V3
 - Una capa de borde NO identifica de forma infalible el lado del pavimento.
   La clasificación es una propuesta por vecindad que debes revisar.
 - Las curvas se discretizan con desviación configurada (por defecto 1 cm).
@@ -42,6 +51,9 @@ LÍMITES CONOCIDOS DE LA V2
 - Si falta un borde, puede formarse un recinto común a varios pavimentos.
   Se muestran los tramos abiertos, pero no se pueden detectar todos los
   errores de dibujo ni separar espacios sin información geométrica.
+- Cuando el contorno está cerrado se recorta estrictamente a su interior.
+  Cuando está abierto no se inventa una envolvente: se permiten solo
+  recintos locales cerrados y se avisa del límite global sin verificar.
 - CONTORNO_LIN puede tener varios recintos; los bucles anidados se
   interpretan como huecos/exclusiones mediante regla par/impar.
 - Las referencias externas deben vincularse o exportarse con sus líneas.
@@ -56,6 +68,6 @@ https://github.com/jorgelhm1999-blip/PAVIMENTA/releases
 Los ZIP y versiones se nombran V1, V2, V3... El ZIP «Source code» de GitHub
 es código fuente; para usar la aplicación descarga Windows_x64.zip.
 
-Para comunicar un fallo: indica V2, adjunta un DXF recortado y describe
+Para comunicar un fallo: indica V3, adjunta un DXF recortado y describe
 qué recinto esperabas obtener. El registro está en tu carpeta de usuario,
 subcarpeta .pavimenta, archivo pavimenta.log.

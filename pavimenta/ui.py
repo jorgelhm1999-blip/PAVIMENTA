@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 
-from PySide6.QtCore import Qt, Signal, QThread, QSettings
+from PySide6.QtCore import Qt, Signal, QThread, QSettings, QRectF
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QBrush, QIcon, QPixmap, QFont
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
@@ -17,9 +17,10 @@ from PySide6.QtWidgets import (
 )
 from shapely.geometry import Point, LineString
 from shapely.ops import nearest_points
+from shapely import union_all
 
 from . import __version__
-from .model import Settings, CATEGORIES, SourceLine, DEFAULT_LAYERS
+from .model import Settings, CATEGORIES, SourceLine, DEFAULT_LAYERS, normalize_layer
 from .cad import load_drawing, export_hatches
 from .geometry import analyze, propose
 from .demo import create_demo
@@ -102,6 +103,7 @@ class Canvas(QGraphicsView):
         self.items_by_id = {}
         self.issue_items = []
         self.label_items = []
+        self.source_items = []
 
     def wheelEvent(self, event):
         factor = 1.2 if event.angleDelta().y() > 0 else 1/1.2
@@ -147,14 +149,36 @@ class Canvas(QGraphicsView):
 
     def render(self, analysis, fit=True):
         self.scene().clear()
-        self.items_by_id, self.issue_items, self.label_items = {}, [], []
+        self.items_by_id, self.issue_items, self.label_items, self.source_items = {}, [], [], []
         if analysis is None:
             text = self.scene().addText("Abre un DWG / DXF\no prueba la glorieta de ejemplo")
             text.setDefaultTextColor(QColor("#8ca2bc"))
             text.setFont(QFont("Segoe UI", 18))
             self.scene().setSceneRect(text.boundingRect().adjusted(-100, -100, 100, 100))
             return
-        self.origin = analysis.domain.bounds[0], analysis.domain.bounds[3]
+        bounds = [line.geometry.bounds for line in analysis.lines if not line.geometry.is_empty]
+        if bounds:
+            origin_x, origin_y = min(b[0] for b in bounds), max(b[3] for b in bounds)
+        elif not analysis.domain.is_empty:
+            origin_x, origin_y = analysis.domain.bounds[0], analysis.domain.bounds[3]
+        else:
+            return
+        self.origin = origin_x, origin_y
+        # Always draw the source geometry, including lines which do not yet
+        # form a face. An open global limit must not turn a closed islet red.
+        for line in analysis.lines:
+            color = ("#69d6af" if line.category == "CONTORNO" else
+                     "#69e7dc" if line.category == "CIERRE" else "#bccbdc")
+            pen = QPen(QColor(color), 1.2)
+            pen.setCosmetic(True)
+            if line.layer == "CIERRE_MANUAL":
+                pen.setColor(QColor("#69e7dc"))
+                pen.setWidthF(2)
+                pen.setStyle(Qt.PenStyle.DashLine)
+            item = self.scene().addPath(self.path([line.geometry.coords]), pen)
+            item.setZValue(1)
+            item.setToolTip(line.layer or line.category)
+            self.source_items.append(item)
         for face in analysis.faces:
             rings = [face.geometry.exterior.coords] + [r.coords for r in face.geometry.interiors]
             item = QGraphicsPathItem(self.path(rings))
@@ -169,18 +193,17 @@ class Canvas(QGraphicsView):
             label.setPos(center.x-self.origin[0], self.origin[1]-center.y)
             label.setZValue(3)
             self.label_items.append(label)
-        pen = QPen(QColor("#ff616d"), 2)
+        pen = QPen(QColor("#ff616d"), 1.7)
         pen.setCosmetic(True)
-        for line in analysis.issues:
-            item = self.scene().addPath(self.path([line.coords]), pen)
+        for point in getattr(analysis, "issue_points", []):
+            # Fixed-pixel markers stay readable at every zoom level. Ordinary
+            # linework is never repainted red as a fallback display.
+            item = self.scene().addEllipse(QRectF(-4, -4, 8, 8), pen, QBrush(QColor("#8a2938")))
+            item.setPos(point.x-self.origin[0], self.origin[1]-point.y)
+            item.setFlag(item.GraphicsItemFlag.ItemIgnoresTransformations)
+            item.setToolTip("Extremo abierto: puede necesitar un cierre.")
             item.setZValue(4)
             self.issue_items.append(item)
-        for line in analysis.lines:
-            if line.layer != "CIERRE_MANUAL":
-                continue
-            pen2 = QPen(QColor("#69e7dc"), 2, Qt.PenStyle.DashLine)
-            pen2.setCosmetic(True)
-            self.scene().addPath(self.path([line.geometry.coords]), pen2).setZValue(4)
         self.recolor(analysis)
         bounds = self.scene().itemsBoundingRect()
         self.scene().setSceneRect(bounds.adjusted(-bounds.width()*.04, -bounds.height()*.04, bounds.width()*.04, bounds.height()*.04))
@@ -191,7 +214,7 @@ class Canvas(QGraphicsView):
         for face in analysis.faces:
             item = self.items_by_id[face.id]
             color = QColor(CATEGORIES[face.material][1])
-            color.setAlpha(215 if face.confirmed else 130)
+            color.setAlpha(215 if face.confirmed else 25 if face.material == "SIN ASIGNAR" else 130)
             item.setBrush(QBrush(color))
             pen = QPen(QColor("#69ffd0" if face.id == selected else "#192c40"), 3 if face.id == selected else 1)
             pen.setCosmetic(True)
@@ -270,7 +293,7 @@ class SettingsDialog(QDialog):
         for i in range(self.table.rowCount()):
             layer = self.table.item(i, 0).text().strip()
             if layer:
-                if layer.upper() in {k.upper() for k in mapping}:
+                if normalize_layer(layer) in {normalize_layer(k) for k in mapping}:
                     raise ValueError("Cada capa debe tener una única función.")
                 mapping[layer] = self.table.item(i, 1).text()
         settings = Settings(self.tol.value()/factor, self.curve.value()/factor, self.area.value(), factor, mapping)
@@ -366,7 +389,7 @@ class MainWindow(QMainWindow):
         fit = QPushButton("Encuadrar")
         fit.clicked.connect(lambda: self.canvas.fit_all())
         controls.addWidget(fit)
-        self.show_issues, self.show_labels = QCheckBox("Incidencias en rojo"), QCheckBox("Números de recinto")
+        self.show_issues, self.show_labels = QCheckBox("Extremos abiertos"), QCheckBox("Números de recinto")
         self.show_issues.setChecked(True)
         self.show_labels.setChecked(True)
         self.show_issues.toggled.connect(self.visibility)
@@ -385,7 +408,7 @@ class MainWindow(QMainWindow):
         self.messages = QTextEdit()
         self.messages.setReadOnly(True)
         self.messages.setMaximumHeight(135)
-        self.messages.setPlainText("Abre un dibujo con CONTORNO_LIN cerrado y las capas normalizadas.\nLas marcas viales y otras capas no participan en el cierre de recintos.")
+        self.messages.setPlainText("Abre un dibujo con las capas normalizadas. Puedes asignar los recintos cerrados aunque CONTORNO_LIN esté abierto.\nLas marcas viales y otras capas no participan en el cierre de recintos.")
         rl.addWidget(self.messages)
         splitter.addWidget(right)
         splitter.setSizes([350, 1000])
@@ -450,7 +473,7 @@ class MainWindow(QMainWindow):
             self.refresh(fit=True)
             if issue:
                 self.messages.setPlainText(issue + "\nPuedes añadir cierres de CONTORNO mediante dos clics y volver a analizar.")
-            self.statusBar().showMessage("Dibujo abierto · Revisa las propuestas antes de confirmar.")
+            self.statusBar().showMessage("Dibujo abierto · Elige «Asignar · Pavimento» y haz clic dentro de un recinto cerrado.")
         self.busy(action, done)
 
     def demo(self):
@@ -488,21 +511,25 @@ class MainWindow(QMainWindow):
                         cell.setForeground(QColor(CATEGORIES[face.material][1]))
                     self.table.setItem(row, col, cell)
             count = sum(f.confirmed and f.material != "SIN ASIGNAR" for f in self.analysis.faces)
-            total = self.analysis.domain.area*self.settings.meters_per_unit**2
-            self.summary.setText(f"{len(self.analysis.faces)} recintos · {count} confirmados\nContorno: {total:,.2f} m²")
+            total = self.analysis.domain.area*self.analysis.settings.meters_per_unit**2
+            limit_text = (f"Contorno verificado: {total:,.2f} m²" if self.analysis.contour_complete else
+                          f"Contorno abierto · trabajo por recintos\nÁrea de recintos cerrados: {total:,.2f} m²")
+            self.summary.setText(f"{len(self.analysis.faces)} recintos · {count} confirmados\n{limit_text}")
             self.messages.setPlainText("\n".join(self.analysis.warnings))
             self.canvas.render(self.analysis, fit=fit)
         elif self.drawing:
-            # A lightweight raw preview permits fixing an open CONTORNO in-app.
+            # Raw view is only for unexpected calculation errors; normal open
+            # contours now have a real Analysis, including zero-face states.
             from types import SimpleNamespace
-            from shapely import union_all
             bounds = union_all([l.geometry for l in self.drawing.lines]).envelope
-            raw = SimpleNamespace(domain=bounds, faces=[], issues=[l.geometry for l in self.drawing.lines], lines=self.extras)
+            raw = SimpleNamespace(domain=bounds, faces=[], issue_points=[], lines=self.drawing.lines + self.extras)
             self.canvas.render(raw, fit=True)
-            self.summary.setText("Contorno pendiente de cerrar")
+            self.summary.setText("No se pudo completar el cálculo. Revisa el aviso.")
         self.table.blockSignals(False)
         self.visibility()
         self.update_inspector()
+        if not self.selected:
+            self.inspector.setText("Elige «Asignar · Pavimento» y haz clic dentro de un recinto. Los círculos rojos marcan extremos abiertos.")
 
     def visibility(self):
         for item in self.canvas.issue_items:
@@ -549,11 +576,13 @@ class MainWindow(QMainWindow):
                 self.reanalyze()
             return
         if not self.analysis:
+            self.statusBar().showMessage("No se ha podido calcular el dibujo. Revisa el aviso inferior y vuelve a analizar.")
             return
         p = Point(x, y)
         face = next((f for f in self.analysis.faces if f.geometry.covers(p)), None)
         if face is None:
-            self.statusBar().showMessage("El punto está fuera del contorno o en una exclusión.")
+            self.statusBar().showMessage("Aquí no hay un recinto cerrado disponible. Añade cierres en sus bordes." if not self.analysis.contour_complete else
+                                        "El punto está fuera del contorno, en una exclusión o sobre una zona sin recinto.")
             return
         self.selected = face.id
         if mode == "SEED":
@@ -569,6 +598,8 @@ class MainWindow(QMainWindow):
             self.dirty = True
         self.refresh()
         self.table.selectRow(face.id-1)
+        if mode in CATEGORIES:
+            self.statusBar().showMessage(f"Recinto #{face.id}: {CATEGORIES[face.material][0]} asignado. El sombreado se muestra en la vista previa.")
 
     def select_row(self):
         row = self.table.currentRow()
@@ -638,9 +669,9 @@ class MainWindow(QMainWindow):
             self.refresh()
             if issue:
                 self.messages.setPlainText(issue)
-                self.statusBar().showMessage("El contorno sigue abierto. Añade otro cierre o corrígelo en CAD.")
+                self.statusBar().showMessage("No se pudo recalcular. Revisa el aviso.")
             else:
-                self.statusBar().showMessage("Recálculo terminado. Se recuperaron las asignaciones de los recintos que conservan exactamente su geometría.")
+                self.statusBar().showMessage(f"Recálculo terminado: {len(result.faces)} recintos disponibles. Se conservan las asignaciones de los recintos que no han cambiado.")
         def action():
             try:
                 return analyze(self.drawing, self.settings, self.extras), None
@@ -650,7 +681,7 @@ class MainWindow(QMainWindow):
 
     def save(self):
         if not self.analysis:
-            self.error("Analiza y cierra el contorno antes de guardar el proyecto.")
+            self.error("Abre y analiza un dibujo antes de guardar el proyecto.")
             return
         path, _ = QFileDialog.getSaveFileName(self, "Guardar proyecto", str(self.project or self.source.with_suffix(".pavimenta.json")), "Proyecto PAVIMENTA (*.pavimenta.json)")
         if path:
@@ -676,9 +707,18 @@ class MainWindow(QMainWindow):
     def export(self):
         if not self.analysis:
             return
+        exportable = [f for f in self.analysis.faces if f.confirmed and f.material not in {"SIN ASIGNAR", "EXCLUIR"}]
+        if not exportable:
+            self.error("Todavía no hay pavimentos asignados o confirmados. Elige «Asignar · Pavimento» y haz clic dentro de un recinto cerrado.")
+            return
         pending = sum(not f.confirmed or f.material == "SIN ASIGNAR" for f in self.analysis.faces)
-        if pending:
-            answer = QMessageBox.question(self, "Exportación parcial", f"Hay {pending} recintos sin confirmar o asignar. Se exportarán únicamente los confirmados.\n\n¿Continuar con una salida parcial?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if pending or not self.analysis.contour_complete:
+            notes = []
+            if not self.analysis.contour_complete:
+                notes.append("CONTORNO_LIN no está cerrado: el límite global no se ha verificado. La salida contiene recintos locales revisados y puede no representar toda la actuación.")
+            if pending:
+                notes.append(f"Hay {pending} recintos sin confirmar o asignar; se omitirán.")
+            answer = QMessageBox.question(self, "Exportación por recintos", "\n\n".join(notes) + f"\n\n¿Exportar los {len(exportable)} recintos confirmados?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 return
         dialog = QDialog(self)
@@ -733,10 +773,10 @@ class MainWindow(QMainWindow):
     def write_csv(self, path):
         with open(path, "w", encoding="utf-8-sig", newline="") as stream:
             writer = csv.writer(stream, delimiter=";")
-            writer.writerow(["Recinto", "Pavimento", "Superficie_m2", "Confirmado", "Exportado", "Observación"])
+            writer.writerow(["Recinto", "Pavimento", "Superficie_m2", "Confirmado", "Exportado", "Contorno_global_verificado", "Observación"])
             for face in self.analysis.faces:
                 exported = face.confirmed and face.material not in {"SIN ASIGNAR", "EXCLUIR"}
-                writer.writerow([face.id, CATEGORIES[face.material][0], f"{self.analysis.area(face):.4f}".replace(".", ","), "Sí" if face.confirmed else "No", "Sí" if exported else "No", face.reason])
+                writer.writerow([face.id, CATEGORIES[face.material][0], f"{self.analysis.area(face):.4f}".replace(".", ","), "Sí" if face.confirmed else "No", "Sí" if exported else "No", "Sí" if self.analysis.contour_complete else "No", face.reason])
 
     def closeEvent(self, event):
         if self.worker and self.worker.isRunning():
