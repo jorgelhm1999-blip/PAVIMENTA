@@ -177,7 +177,9 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
             layer.rgb = rgb
     for face in selected:
         suffix = face.material.replace(" ", "_")
-        hatch = msp.add_hatch(dxfattribs={"layer": "PAV_SOMB_" + suffix, "hatch_style": 0, "color": 256})
+        # add_hatch's color argument overrides dxfattribs["color"]. Its default
+        # is ACI 7 (white/black), so BYLAYER must be passed explicitly here.
+        hatch = msp.add_hatch(color=256, dxfattribs={"layer": "PAV_SOMB_" + suffix, "hatch_style": 0})
         if pattern != "SOLID":
             hatch.set_pattern_fill(pattern, color=256, angle=angle, scale=scale)
         hatch.paths.add_polyline_path(list(face.geometry.exterior.coords)[:-1], is_closed=True, flags=1)
@@ -186,7 +188,7 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
             hatch.paths.add_polyline_path(list(ring.coords)[:-1], is_closed=True, flags=0)
         hatch.set_xdata("PAVIMENTA", [(1000, __version__), (1070, face.id), (1000, face.material), (1040, analysis.area(face))])
         for ring in rings:
-            msp.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={"layer": "PAV_LIM_" + suffix})
+            msp.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={"layer": "PAV_LIM_" + suffix, "color": 256})
     if destination.suffix.lower() == ".dwg":
         from ezdxf.addons import odafc
         configure_oda(oda_path)

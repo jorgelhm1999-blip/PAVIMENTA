@@ -1,4 +1,4 @@
-PAVIMENTA V3 · BETA PARA WINDOWS 10/11, 64 BITS
+PAVIMENTA V4 · BETA PARA WINDOWS 10/11, 64 BITS
 
 1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
    No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
@@ -22,6 +22,11 @@ PAVIMENTA V3 · BETA PARA WINDOWS 10/11, 64 BITS
     el CAD de origen con él. No modifiques ese CAD si quieres recuperar
     las asignaciones: el programa comprueba su huella SHA-256.
 
+COLOR EN CAD (V4)
+Todos los sombreados y límites se exportan con color Por capa (BYLAYER).
+El color visible lo determina su capa PAV_SOMB_* o PAV_LIM_*. Puedes
+cambiar el color de la capa en AutoCAD para actualizar sus entidades.
+
 CAPAS PREDETERMINADAS
 ACERA_LIN / ISLETA_LIN / MEDIANA_LIN / APARCAM_LIN
 CARRIL BICI_LIN / CONTORNO_LIN
@@ -30,7 +35,7 @@ Se pueden cambiar los nombres desde Ajustes. Se ignoran mayúsculas,
 espacios sobrantes y prefijos de referencia externa «XREF|» en los nombres.
 
 COMPROBACIÓN RÁPIDA DE V3
-Abre Ejemplos/Glorieta_contorno_abierto_V3.dxf. Aunque el límite esté
+Abre Ejemplos/Glorieta_contorno_abierto_V4.dxf. Aunque el límite esté
 abierto, elige «Asignar · Isleta» y pulsa en el círculo central: se sombrea.
 APARCAMIENTO_LIN sigue funcionando como alias de APARCAM_LIN.
 Con contorno abierto, la exportación avisa de que el límite global no se
@@ -42,7 +47,7 @@ Rueda: zoom. Botón derecho o central arrastrado: desplazamiento.
 «Añadir cierre»: dos clics con ajuste a bordes cercanos. «Cerrar CONTORNO»
 permite completar su límite. Son cierres de cálculo y no alteran el origen.
 
-LÍMITES CONOCIDOS DE LA V3
+LÍMITES CONOCIDOS DE LA V4
 - Una capa de borde NO identifica de forma infalible el lado del pavimento.
   La clasificación es una propuesta por vecindad que debes revisar.
 - Las curvas se discretizan con desviación configurada (por defecto 1 cm).
@@ -68,6 +73,6 @@ https://github.com/jorgelhm1999-blip/PAVIMENTA/releases
 Los ZIP y versiones se nombran V1, V2, V3... El ZIP «Source code» de GitHub
 es código fuente; para usar la aplicación descarga Windows_x64.zip.
 
-Para comunicar un fallo: indica V3, adjunta un DXF recortado y describe
+Para comunicar un fallo: indica V4, adjunta un DXF recortado y describe
 qué recinto esperabas obtener. El registro está en tu carpeta de usuario,
 subcarpeta .pavimenta, archivo pavimenta.log.

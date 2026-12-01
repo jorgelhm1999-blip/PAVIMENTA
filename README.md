@@ -1,12 +1,14 @@
-# PAVIMENTA V3
+# PAVIMENTA V4
 
 Beta de escritorio para Windows que delimita y sombrea pavimentos de proyectos de urbanización a partir de capas normalizadas de un DXF/DWG.
 
-**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V3_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
+**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V4_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
 
 **Corregido en V3:** un contorno global abierto ya no bloquea la asignación de una isleta u otro recinto cerrado. Solo se marcan los extremos abiertos con círculos rojos. La capa de aparcamiento predeterminada es `APARCAM_LIN` (se sigue aceptando `APARCAMIENTO_LIN` para compatibilidad).
 
-La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V3.dxf** para comprobar la asignación sin cerrar todo el límite.
+La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V4.dxf** para comprobar la asignación sin cerrar todo el límite.
+
+**V4:** todos los HATCH exportados tienen color **Por capa (BYLAYER)**, tanto sólidos como con patrón. Mantienen los colores de las capas PAV_SOMB_*; cambiar el color de una capa en AutoCAD actualiza sus sombreados.
 
 ## Qué hace
 
@@ -51,7 +53,7 @@ Se trabaja sobre líneas, arcos, círculos, elipses, splines y polilíneas del e
 - **Curvas:** se discretizan con desviación máxima configurada (1 cm por defecto); los HATCH y límites de salida contienen segmentos y no son asociativos. Las mediciones corresponden a esa discretización.
 - **Contorno:** cuando está completamente cerrado, recorta todos los recintos al límite de actuación. Si falta o está abierto, se permite trabajar con las regiones finitas que realmente delimitan las líneas del dibujo, sin inventar una envolvente ni rellenar espacio abierto. Ese modo no garantiza el límite global: hay que revisar los recintos y confirmar la exportación parcial. Se conservan las exclusiones anidadas que sí estén definidas por bucles cerrados.
 - **Planta:** proyección XY. Revisar la coincidencia entre superficies que difieran en Z. No interpreta espacio papel.
-- **Patrones:** SOLID, ANSI31, ANSI32 y AR-CONC; patrón/escala/ángulo globales en V3 y editables por capa en AutoCAD. El color de vista previa es una ayuda para revisar; el patrón elegido se aplica al exportar.
+- **Patrones:** SOLID, ANSI31, ANSI32 y AR-CONC; patrón/escala/ángulo globales en V4 y editables por capa en AutoCAD. El color de vista previa es una ayuda para revisar; el patrón elegido se aplica al exportar.
 
 La V3 incluye pruebas con contornos abiertos, asignación mediante clic real, cierres manuales, aparcamiento APARCAM_LIN y proyectos antiguos. La validación del trazado, capas y criterios del proyecto requiere un **DWG/DXF real**, además de la captura de referencia.
 
@@ -77,6 +79,6 @@ GitHub Actions ejecuta las pruebas y genera el paquete en cada cambio de `main`.
 
 ## Versiones V1, V2, V3…
 
-La fuente de versión es el archivo `VERSION`. Para una nueva entrega: incrementar a `V4`, actualizar la documentación y las notas de versión; enviar a `main`. El flujo crea el tag y la Release con ese nombre. Una versión ya publicada en otro commit no se reemplaza: debe incrementarse. Una reejecución del mismo commit permite volver a subir su paquete.
+La fuente de versión es el archivo `VERSION`. Para una nueva entrega: incrementar a `V5`, actualizar la documentación y las notas de versión; enviar a `main`. El flujo crea el tag y la Release con ese nombre. Una versión ya publicada en otro commit no se reemplaza: debe incrementarse. Una reejecución del mismo commit permite volver a subir su paquete.
 
 Para analizar un fallo: indicar la versión, qué zonas deberían quedar sombreadas y facilitar un DXF recortado con las capas afectadas. El registro local está en `.pavimenta/pavimenta.log`, dentro de la carpeta de usuario.

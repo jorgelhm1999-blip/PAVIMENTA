@@ -28,7 +28,10 @@ def run(marker):
         for face in analysis.faces:
             face.confirmed = True
         assert export_hatches(analysis, output, source) == 10
-        assert not ezdxf.readfile(output).audit().has_errors
+        exported = ezdxf.readfile(output)
+        assert not exported.audit().has_errors
+        assert all(entity.dxf.color == 256 and not entity.dxf.hasattr("true_color")
+                   for entity in exported.modelspace().query("HATCH LWPOLYLINE"))
         window = MainWindow()
         window.source, window.drawing, window.analysis = source, drawing, analysis
         window.refresh(fit=True)
@@ -53,4 +56,4 @@ def run(marker):
         window.dirty = False
         window.close()
     Path(marker).write_text(json.dumps({"ok": True, "version": __version__, "faces": 10, "hatches": 10,
-                                      "open_contour_islet_assignment": True}), encoding="utf-8")
+                                      "open_contour_islet_assignment": True, "hatches_bylayer": True}), encoding="utf-8")

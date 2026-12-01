@@ -9,7 +9,7 @@ from shapely.geometry import LineString, Point, box
 from pavimenta.cad import load_drawing, export_hatches, flatten_entity
 from pavimenta.demo import create_demo
 from pavimenta.geometry import analyze, propose
-from pavimenta.model import Settings, Drawing, SourceLine
+from pavimenta.model import Settings, Drawing, SourceLine, CATEGORIES
 from pavimenta.project import save_project, read_project, restore_faces
 
 
@@ -164,6 +164,31 @@ def test_export_has_real_hatches_and_interior_loops(tmp_path):
         export_hatches(a,path,path)
     export_hatches(a,out,path,pattern="ANSI31",scale=2)
     assert ezdxf.readfile(out).modelspace().query("HATCH")[0].dxf.pattern_name=="ANSI31"
+
+
+@pytest.mark.parametrize("pattern",["SOLID","ANSI31","ANSI32","AR-CONC"])
+def test_exported_hatches_take_color_from_their_layer(tmp_path,pattern):
+    source = tmp_path/"demo.dxf"
+    create_demo(source)
+    a = analyze(load_drawing(source,Settings()),Settings())
+    for face in a.faces:
+        face.confirmed = True
+    output = tmp_path/"bylayer.dxf"
+    export_hatches(a,output,source,pattern=pattern)
+    doc = ezdxf.readfile(output)
+    entities = list(doc.modelspace().query("HATCH LWPOLYLINE"))
+    assert len(doc.modelspace().query("HATCH")) == 10
+    assert entities
+    for entity in entities:
+        assert entity.dxf.color == 256, (entity.dxftype(),entity.dxf.layer)
+        assert not entity.dxf.hasattr("true_color")
+        assert not entity.dxf.hasattr("color_name")
+    for material,(_,color) in CATEGORIES.items():
+        if material in {"SIN ASIGNAR","EXCLUIR"}:
+            continue
+        expected = tuple(int(color[i:i+2],16) for i in (1,3,5))
+        layer = doc.layers.get("PAV_SOMB_"+material.replace(" ","_"))
+        assert layer.rgb == expected
 
 
 def test_units_change_areas_not_coordinates(tmp_path):
