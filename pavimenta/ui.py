@@ -458,7 +458,7 @@ class MainWindow(QMainWindow):
             return
         folder = Path(tempfile.gettempdir()) / "PAVIMENTA"
         folder.mkdir(exist_ok=True)
-        path = folder / "Glorieta_ejemplo_V1.dxf"
+        path = folder / f"Glorieta_ejemplo_{__version__}.dxf"
         create_demo(path)
         self.load(path)
 
@@ -704,7 +704,7 @@ class MainWindow(QMainWindow):
         form.addRow(buttons)
         if not dialog.exec():
             return
-        path, selected_filter = QFileDialog.getSaveFileName(self, "Guardar sombreados", str(self.source.with_name(self.source.stem + "_PAVIMENTA_V1.dxf")), "DXF (*.dxf);;DWG · requiere ODA (*.dwg)")
+        path, selected_filter = QFileDialog.getSaveFileName(self, "Guardar sombreados", str(self.source.with_name(self.source.stem + f"_PAVIMENTA_{__version__}.dxf")), "DXF (*.dxf);;DWG · requiere ODA (*.dwg)")
         if not path:
             return
         path = Path(path)

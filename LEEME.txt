@@ -1,4 +1,4 @@
-PAVIMENTA V1 · BETA PARA WINDOWS 10/11, 64 BITS
+PAVIMENTA V2 · BETA PARA WINDOWS 10/11, 64 BITS
 
 1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
    No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
@@ -33,7 +33,7 @@ Rueda: zoom. Botón derecho o central arrastrado: desplazamiento.
 «Añadir cierre»: dos clics con ajuste a bordes cercanos. «Cerrar CONTORNO»
 permite completar su límite. Son cierres de cálculo y no alteran el origen.
 
-LÍMITES CONOCIDOS DE LA V1
+LÍMITES CONOCIDOS DE LA V2
 - Una capa de borde NO identifica de forma infalible el lado del pavimento.
   La clasificación es una propuesta por vecindad que debes revisar.
 - Las curvas se discretizan con desviación configurada (por defecto 1 cm).
@@ -56,6 +56,6 @@ https://github.com/jorgelhm1999-blip/PAVIMENTA/releases
 Los ZIP y versiones se nombran V1, V2, V3... El ZIP «Source code» de GitHub
 es código fuente; para usar la aplicación descarga Windows_x64.zip.
 
-Para comunicar un fallo: indica V1, adjunta un DXF recortado y describe
+Para comunicar un fallo: indica V2, adjunta un DXF recortado y describe
 qué recinto esperabas obtener. El registro está en tu carpeta de usuario,
 subcarpeta .pavimenta, archivo pavimenta.log.

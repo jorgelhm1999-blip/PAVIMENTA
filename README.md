@@ -1,8 +1,8 @@
-# PAVIMENTA V1
+# PAVIMENTA V2
 
 Beta de escritorio para Windows que delimita y sombrea pavimentos de proyectos de urbanización a partir de capas normalizadas de un DXF/DWG.
 
-**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V1_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
+**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V2_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
 
 ## Qué hace
 
@@ -47,9 +47,9 @@ Se trabaja sobre líneas, arcos, círculos, elipses, splines y polilíneas del e
 - **Curvas:** se discretizan con desviación máxima configurada (1 cm por defecto); los HATCH y límites de salida contienen segmentos y no son asociativos. Las mediciones corresponden a esa discretización.
 - **Contorno:** se exige cierre completo, sin sustituirlo por una envolvente. Múltiples bucles disjuntos delimitan actuaciones independientes y los anidados actúan como huecos mediante paridad.
 - **Planta:** proyección XY. Revisar la coincidencia entre superficies que difieran en Z. No interpreta espacio papel.
-- **Patrones:** SOLID, ANSI31, ANSI32 y AR-CONC; patrón/escala/ángulo globales en V1 y editables por capa en AutoCAD. El color de vista previa es una ayuda para revisar; el patrón elegido se aplica al exportar.
+- **Patrones:** SOLID, ANSI31, ANSI32 y AR-CONC; patrón/escala/ángulo globales en V2 y editables por capa en AutoCAD. El color de vista previa es una ayuda para revisar; el patrón elegido se aplica al exportar.
 
-La V1 tiene pruebas con dibujos sintéticos. La validación del trazado, capas y criterios del proyecto requiere un **DWG/DXF real**, además de la captura de referencia.
+La V2 tiene pruebas con dibujos sintéticos. La validación del trazado, capas y criterios del proyecto requiere un **DWG/DXF real**, además de la captura de referencia.
 
 ## Desarrollo y compilación
 
@@ -73,6 +73,6 @@ GitHub Actions ejecuta las pruebas y genera el paquete en cada cambio de `main`.
 
 ## Versiones V1, V2, V3…
 
-La fuente de versión es el archivo `VERSION`. Para una nueva entrega: incrementar a `V2`, actualizar `pavimenta/__init__.py`, textos visibles y notas de versión; enviar a `main`. El flujo crea el tag y la Release con ese nombre. Una versión ya publicada en otro commit no se reemplaza: debe incrementarse. Una reejecución del mismo commit permite volver a subir su paquete.
+La fuente de versión es el archivo `VERSION`. Para una nueva entrega: incrementar a `V3`, actualizar la documentación y las notas de versión; enviar a `main`. El flujo crea el tag y la Release con ese nombre. Una versión ya publicada en otro commit no se reemplaza: debe incrementarse. Una reejecución del mismo commit permite volver a subir su paquete.
 
 Para analizar un fallo: indicar la versión, qué zonas deberían quedar sombreadas y facilitar un DXF recortado con las capas afectadas. El registro local está en `.pavimenta/pavimenta.log`, dentro de la carpeta de usuario.

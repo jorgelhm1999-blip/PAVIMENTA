@@ -6,7 +6,7 @@ import pytest
 from shapely import union_all
 from shapely.geometry import LineString, Point, box
 
-from pavimenta.cad import load_drawing, export_hatches
+from pavimenta.cad import load_drawing, export_hatches, flatten_entity
 from pavimenta.demo import create_demo
 from pavimenta.geometry import analyze, propose
 from pavimenta.model import Settings, Drawing, SourceLine
@@ -194,3 +194,30 @@ def test_source_cannot_be_overwritten_by_project(tmp_path):
     a=analyze(load_drawing(source,Settings()),Settings())
     with pytest.raises(ValueError,match="origen"):
         save_project(source,source,a,[])
+
+
+def test_large_radius_arcs_keep_requested_sagitta_and_bulges_keep_direction():
+    doc=ezdxf.new("R2018")
+    circle=doc.modelspace().add_circle((440000,4460000),10000)
+    points=flatten_entity(circle,.01)
+    center=Point(440000,4460000)
+    for left,right in zip(points,points[1:]):
+        midpoint=Point((left.x+right.x)/2,(left.y+right.y)/2)
+        assert 10000-midpoint.distance(center) <= .010001
+    # Clockwise semicircle plus straight closing chord, followed by another
+    # vertex: reversed ARC storage must not break polyline connectivity.
+    pl=doc.modelspace().add_lwpolyline([(0,0,-1),(10,0,0),(10,5,0)],format="xyb",close=True)
+    points=flatten_entity(pl,.01)
+    assert points[0].isclose(points[-1])
+    assert points[0].isclose((0,0,0))
+    assert max(a.distance(b) for a,b in zip(points,points[1:])) <= math.sqrt(125)+1e-8
+    assert any(p.y > 4.9 for p in points[:-2])
+
+
+def test_tiny_circle_is_not_collapsed_by_curve_tolerance():
+    doc=ezdxf.new("R2018")
+    circle=doc.modelspace().add_circle((0,0),.001)
+    points=flatten_entity(circle,.01)
+    from shapely.geometry import Polygon
+    assert len(points) >= 9
+    assert Polygon([(p.x,p.y) for p in points]).area > 0

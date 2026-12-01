@@ -2,12 +2,53 @@ from collections import Counter
 from pathlib import Path
 import os
 import tempfile
+import math
 
 import ezdxf
-from ezdxf.path import make_path
+from ezdxf.math import Vec3
 from shapely.geometry import LineString
 
 from .model import Drawing, SourceLine, normalize_layer, CATEGORIES
+from . import __version__
+
+
+def flatten_entity(entity, distance):
+    """Use native circular geometry, avoiding cubic-Bezier arc approximation.
+
+    At large radii the Bezier conversion error alone can exceed the requested
+    chord tolerance, even with arbitrarily fine subsequent subdivision.
+    """
+    kind = entity.dxftype()
+    if kind == "LINE":
+        return [Vec3(entity.dxf.start), Vec3(entity.dxf.end)]
+    if kind in {"ARC", "CIRCLE"}:
+        # Preserve tiny circles too: a loose tolerance must not collapse their
+        # entire ring into a point or a two-edge line.
+        effective = min(distance, abs(entity.dxf.radius) * (1-math.cos(math.pi/8)))
+        return list(entity.flattening(effective)) if effective > 0 else []
+    if kind in {"ELLIPSE", "SPLINE"}:
+        return list(entity.flattening(distance, segments=8))
+    if kind == "POLYLINE" and entity.is_3d_polyline:
+        points = list(entity.points_in_wcs())
+        if entity.is_closed and points and not points[0].isclose(points[-1]):
+            points.append(points[0])
+        return points
+    vertices = list(entity.vertices_in_wcs() if kind == "LWPOLYLINE" else entity.points_in_wcs())
+    if not vertices:
+        return []
+    result, anchor = [], Vec3(vertices[0])
+    for part in entity.virtual_entities():
+        points = flatten_entity(part, distance)
+        if not points:
+            continue
+        if anchor.distance(points[-1]) < anchor.distance(points[0]):
+            points.reverse()
+        result.extend(points if not result else points[1:])
+        anchor = points[-1]
+    closed = entity.closed if kind == "LWPOLYLINE" else entity.is_closed
+    if closed and result and not result[0].isclose(result[-1]):
+        result.append(result[0])
+    return result
 
 
 def configure_oda(executable=""):
@@ -80,15 +121,15 @@ def load_drawing(path, settings, oda_path=""):
             ignored["MALLA"] += 1
             return
         try:
-            path_object = make_path(entity)
-            points = list(path_object.flattening(settings.curve_error, segments=8))
+            points = flatten_entity(entity, settings.curve_error)
             if len(points) < 2:
                 return
             if max(p.z for p in points) - min(p.z for p in points) > settings.curve_error:
                 nonplanar = True
             coords = [(p.x, p.y) for p in points]
-            if path_object.is_closed and coords[0] != coords[-1]:
-                coords.append(coords[0])
+            # A full native circle must close exactly, even at UTM coordinates.
+            if kind == "CIRCLE" and coords[0] != coords[-1]:
+                coords[-1] = coords[0]
             geometry = LineString(coords)
             if geometry.length > 1e-10:
                 lines.append(SourceLine(geometry, category, layer, entity.dxf.get("handle", "")))
@@ -143,7 +184,7 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
         rings = [face.geometry.exterior] + list(face.geometry.interiors)
         for ring in face.geometry.interiors:
             hatch.paths.add_polyline_path(list(ring.coords)[:-1], is_closed=True, flags=0)
-        hatch.set_xdata("PAVIMENTA", [(1000, "V1"), (1070, face.id), (1000, face.material), (1040, analysis.area(face))])
+        hatch.set_xdata("PAVIMENTA", [(1000, __version__), (1070, face.id), (1000, face.material), (1040, analysis.area(face))])
         for ring in rings:
             msp.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={"layer": "PAV_LIM_" + suffix})
     if destination.suffix.lower() == ".dwg":

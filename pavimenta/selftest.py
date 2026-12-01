@@ -14,6 +14,7 @@ def run(marker):
     from .model import Settings
     from .cad import load_drawing, export_hatches
     from .geometry import analyze
+    from . import __version__
 
     app = QApplication.instance() or QApplication([])
     with tempfile.TemporaryDirectory() as folder:
@@ -35,4 +36,4 @@ def run(marker):
         app.processEvents()
         assert window.table.rowCount() == 10
         window.close()
-    Path(marker).write_text(json.dumps({"ok": True, "version": "V1", "faces": 10, "hatches": 10}), encoding="utf-8")
+    Path(marker).write_text(json.dumps({"ok": True, "version": __version__, "faces": 10, "hatches": 10}), encoding="utf-8")
