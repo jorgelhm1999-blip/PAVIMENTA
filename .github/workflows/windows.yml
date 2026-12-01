@@ -1,0 +1,75 @@
+name: PAVIMENTA · Windows ZIP
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Leer versión
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($version -notmatch '^V[1-9][0-9]*$') { throw 'Versión no válida' }
+          "value=$version" >> $env:GITHUB_OUTPUT
+      - name: Instalar dependencias
+        run: python -m pip install -r requirements-dev.txt
+      - name: Verificar geometría, DXF, proyectos e interfaz
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest -q
+      - name: Compilar y comprobar el ejecutable Windows
+        shell: pwsh
+        run: ./tools/build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PAVIMENTA_${{ steps.version.outputs.value }}_Windows_x64
+          path: dist/PAVIMENTA_${{ steps.version.outputs.value }}_Windows_x64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.windows.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: PAVIMENTA_${{ env.VERSION }}_Windows_x64
+          path: package
+      - name: Publicar beta con ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            remote_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" --jq '.object.sha')
+            if [ "$remote_sha" != "$GITHUB_SHA" ]; then
+              echo 'Esa versión ya existe en otro commit. Incrementa VERSION (V2, V3...) antes de publicar.'
+              exit 1
+            fi
+          else
+            gh release create "$VERSION" --target "$GITHUB_SHA" --title "PAVIMENTA $VERSION · beta" --notes-file RELEASE_NOTES.md --prerelease --repo "$GITHUB_REPOSITORY"
+          fi
+          gh release upload "$VERSION" "package/PAVIMENTA_${VERSION}_Windows_x64.zip" --clobber --repo "$GITHUB_REPOSITORY"

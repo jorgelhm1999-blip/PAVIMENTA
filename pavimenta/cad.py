@@ -1,0 +1,168 @@
+from collections import Counter
+from pathlib import Path
+import os
+import tempfile
+
+import ezdxf
+from ezdxf.path import make_path
+from shapely.geometry import LineString
+
+from .model import Drawing, SourceLine, normalize_layer, CATEGORIES
+
+
+def configure_oda(executable=""):
+    if executable:
+        path = Path(executable)
+        if not path.is_file() or path.suffix.lower() != ".exe":
+            raise ValueError("Selecciona ODAFileConverter.exe instalado en tu equipo.")
+        ezdxf.options.set("odafc-addon", "win_exec_path", str(path.resolve()))
+        return
+    if os.name == "nt":
+        roots = [Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "ODA"]
+        paths = [p for root in roots for p in root.glob("*/ODAFileConverter.exe")]
+        if paths:
+            ezdxf.options.set("odafc-addon", "win_exec_path", str(sorted(paths)[-1]))
+
+
+def read_document(path, oda_path=""):
+    path = Path(path)
+    if path.suffix.lower() == ".dwg":
+        from ezdxf.addons import odafc
+        configure_oda(oda_path)
+        if not odafc.is_installed():
+            raise ValueError("Para abrir DWG instala ODA File Converter y selecciona su ejecutable en Ajustes. También puedes guardar el dibujo como DXF desde AutoCAD/Civil 3D.")
+        return odafc.readfile(path, audit=True)
+    if path.suffix.lower() != ".dxf":
+        raise ValueError("Selecciona un archivo DXF o DWG.")
+    return ezdxf.readfile(path)
+
+
+def load_drawing(path, settings, oda_path=""):
+    settings.validate()
+    doc = read_document(path, oda_path)
+    lines, warnings, ignored = [], [], Counter()
+    layers = [layer.dxf.name for layer in doc.layers]
+    layer_map = {normalize_layer(k): v for k, v in settings.layer_map.items()}
+    visited = 0
+    nonplanar = False
+
+    def visit(entity, inherited_layer="0", depth=0):
+        nonlocal visited, nonplanar
+        visited += 1
+        if visited > 1000000:
+            raise ValueError("El dibujo supera un millón de entidades. Exporta una copia con las capas de pavimentación.")
+        layer = entity.dxf.get("layer", "0")
+        if layer == "0":
+            layer = inherited_layer
+        kind = entity.dxftype()
+        if kind == "INSERT":
+            if depth >= 12:
+                warnings.append("Bloque con anidación excesiva: no se ha procesado.")
+                return
+            block = doc.blocks.get(entity.dxf.name)
+            if block is not None and block.block.dxf.flags & (4 | 8):
+                warnings.append(f"Referencia externa no cargada: {entity.dxf.name}. Vincúlala o exporta sus líneas a DXF.")
+                return
+            inserts = entity.multi_insert() if entity.mcount > 1 else [entity]
+            for insert in inserts:
+                def skipped(child, reason):
+                    ignored[f"bloque: {child.dxftype()} ({reason})"] += 1
+                for child in insert.virtual_entities(skipped_entity_callback=skipped):
+                    visit(child, layer, depth+1)
+            return
+        category = layer_map.get(normalize_layer(layer))
+        if category is None:
+            return
+        if kind not in {"LINE", "LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "ELLIPSE", "SPLINE"}:
+            ignored[kind] += 1
+            return
+        if kind == "POLYLINE" and (entity.is_poly_face_mesh or entity.is_polygon_mesh):
+            ignored["MALLA"] += 1
+            return
+        try:
+            path_object = make_path(entity)
+            points = list(path_object.flattening(settings.curve_error, segments=8))
+            if len(points) < 2:
+                return
+            if max(p.z for p in points) - min(p.z for p in points) > settings.curve_error:
+                nonplanar = True
+            coords = [(p.x, p.y) for p in points]
+            if path_object.is_closed and coords[0] != coords[-1]:
+                coords.append(coords[0])
+            geometry = LineString(coords)
+            if geometry.length > 1e-10:
+                lines.append(SourceLine(geometry, category, layer, entity.dxf.get("handle", "")))
+        except Exception as exc:
+            ignored[f"{kind} ({type(exc).__name__})"] += 1
+
+    for entity in doc.modelspace():
+        visit(entity)
+    if ignored:
+        warnings.append("Entidades no utilizadas en capas seleccionadas: " + ", ".join(f"{k}: {v}" for k, v in ignored.items()))
+    if nonplanar:
+        warnings.append("Hay geometría con cotas Z variables: el cálculo utiliza su proyección XY.")
+    if not lines:
+        raise ValueError("No se han encontrado líneas en las capas configuradas. Revisa sus nombres y si están en referencias externas.")
+    units = doc.header.get("$INSUNITS", 0)
+    if units != 6:
+        warnings.append(f"INSUNITS={units}. Verifica el factor de unidades: el valor predeterminado es 1 unidad = 1 m.")
+    return Drawing(Path(path).resolve(), lines, list(dict.fromkeys(warnings)), layers, units)
+
+
+def export_hatches(analysis, destination, source=None, oda_path="", include_unreviewed=False, pattern="SOLID", scale=1.0, angle=45.0):
+    """Overlay by default: safe to insert at 0,0,0 in the untouched Civil 3D file."""
+    destination = Path(destination).resolve()
+    if destination.suffix.lower() not in {".dxf", ".dwg"}:
+        raise ValueError("La salida debe ser DXF o DWG.")
+    if source and destination == Path(source).resolve():
+        raise ValueError("Elige otro nombre: el archivo de origen se conserva.")
+    selected = [f for f in analysis.faces if f.material not in {"SIN ASIGNAR", "EXCLUIR"}
+                and (f.confirmed or include_unreviewed)]
+    if not selected:
+        raise ValueError("No hay recintos confirmados para exportar. Asigna o confirma los pavimentos en la vista previa.")
+    doc = ezdxf.new("R2018")
+    # Overlay retains original drawing units/coordinates; no rescaling of geometry.
+    factors = {1.0: 6, .001: 4, .01: 5, .3048: 2, .0254: 1}
+    doc.header["$INSUNITS"] = factors.get(analysis.settings.meters_per_unit, 0)
+    doc.header["$MEASUREMENT"] = 1
+    doc.appids.add("PAVIMENTA")
+    msp = doc.modelspace()
+    for material, (_, color) in CATEGORIES.items():
+        if material in {"SIN ASIGNAR", "EXCLUIR"}:
+            continue
+        rgb = tuple(int(color[i:i+2], 16) for i in (1, 3, 5))
+        for prefix in ("PAV_SOMB_", "PAV_LIM_"):
+            layer = doc.layers.new(prefix + material.replace(" ", "_"))
+            layer.rgb = rgb
+    for face in selected:
+        suffix = face.material.replace(" ", "_")
+        hatch = msp.add_hatch(dxfattribs={"layer": "PAV_SOMB_" + suffix, "hatch_style": 0, "color": 256})
+        if pattern != "SOLID":
+            hatch.set_pattern_fill(pattern, color=256, angle=angle, scale=scale)
+        hatch.paths.add_polyline_path(list(face.geometry.exterior.coords)[:-1], is_closed=True, flags=1)
+        rings = [face.geometry.exterior] + list(face.geometry.interiors)
+        for ring in face.geometry.interiors:
+            hatch.paths.add_polyline_path(list(ring.coords)[:-1], is_closed=True, flags=0)
+        hatch.set_xdata("PAVIMENTA", [(1000, "V1"), (1070, face.id), (1000, face.material), (1040, analysis.area(face))])
+        for ring in rings:
+            msp.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={"layer": "PAV_LIM_" + suffix})
+    if destination.suffix.lower() == ".dwg":
+        from ezdxf.addons import odafc
+        configure_oda(oda_path)
+        if not odafc.is_installed():
+            raise ValueError("La salida DWG requiere ODA File Converter. Puedes exportar DXF directamente.")
+        # The converter's replace flag is only applied to the user's chosen output.
+        with tempfile.TemporaryDirectory() as folder:
+            temporary = Path(folder) / "salida.dwg"
+            odafc.export_dwg(doc, temporary, version="R2018")
+            os.replace(temporary, destination) if temporary.drive == destination.drive else __import__("shutil").copyfile(temporary, destination)
+    else:
+        # Atomic write prevents leaving half a DXF at the chosen destination.
+        fd, tmp = tempfile.mkstemp(suffix=".dxf", dir=destination.parent)
+        os.close(fd)
+        try:
+            doc.saveas(tmp)
+            os.replace(tmp, destination)
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+    return len(selected)

@@ -1,0 +1,61 @@
+PAVIMENTA V1 · BETA PARA WINDOWS 10/11, 64 BITS
+
+1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
+   No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
+2. Prueba «Ejemplo» para conocer el flujo. Es una glorieta de prueba sintética.
+3. Abre tu DXF, o un DWG si tienes instalado ODA File Converter.
+   Ajustes permite seleccionar ODAFileConverter.exe y las unidades del dibujo.
+4. El límite CONTORNO_LIN debe estar cerrado. Puedes añadir cierres manuales.
+5. Revisa las propuestas. Si la calzada propuesta no es correcta, elige
+   «Marcar calzada y recalcular propuestas» y haz clic en ella.
+6. Elige «Asignar · Acera», «Asignar · Isleta», etc. y pulsa los recintos
+   que quieras corregir. Los bordes discontinuos significan sin confirmar.
+7. Confirma los pavimentos revisados. Los recintos «Sin asignar» se omiten.
+   «Excluir» sirve para espacios que no se deben sombrear.
+8. Exporta DXF/DWG. Se crean sombreados HATCH reales y límites cerrados
+   en capas PAV_SOMB_* y PAV_LIM_*. También se genera un CSV de mediciones.
+9. Inserta el resultado en tu dibujo original en 0,0,0; escala 1 y giro 0.
+   Puedes abrirlo y copiar con punto base 0,0,0. Comprueba INSUNITS en ambos.
+10. Guarda un proyecto .pavimenta.json para continuar otro día; conserva
+    el CAD de origen con él. No modifiques ese CAD si quieres recuperar
+    las asignaciones: el programa comprueba su huella SHA-256.
+
+CAPAS PREDETERMINADAS
+ACERA_LIN / ISLETA_LIN / MEDIANA_LIN / APARCAMIENTO_LIN
+CARRIL BICI_LIN / CONTORNO_LIN
+CIERRE_LIN se admite como separador sin pavimento propio.
+Se pueden cambiar los nombres desde Ajustes. Se ignoran mayúsculas,
+espacios sobrantes y prefijos de referencia externa «XREF|» en los nombres.
+
+CONTROLES
+Rueda: zoom. Botón derecho o central arrastrado: desplazamiento.
+«Encuadrar»: ver todo. Clic en la tabla: seleccionar recinto.
+«Añadir cierre»: dos clics con ajuste a bordes cercanos. «Cerrar CONTORNO»
+permite completar su límite. Son cierres de cálculo y no alteran el origen.
+
+LÍMITES CONOCIDOS DE LA V1
+- Una capa de borde NO identifica de forma infalible el lado del pavimento.
+  La clasificación es una propuesta por vecindad que debes revisar.
+- Las curvas se discretizan con desviación configurada (por defecto 1 cm).
+  Los límites exportados son polilíneas segmentadas, no arcos originales.
+- Cálculo en planta XY; tolerancia de cierre predeterminada de 2 cm.
+- Si falta un borde, puede formarse un recinto común a varios pavimentos.
+  Se muestran los tramos abiertos, pero no se pueden detectar todos los
+  errores de dibujo ni separar espacios sin información geométrica.
+- CONTORNO_LIN puede tener varios recintos; los bucles anidados se
+  interpretan como huecos/exclusiones mediante regla par/impar.
+- Las referencias externas deben vincularse o exportarse con sus líneas.
+  No se interpretan objetos proxy de Civil 3D ni geometría en espacio papel.
+- Salida aparte: conserva el archivo original, sus objetos de Civil 3D,
+  estilos, referencias y presentaciones. Los HATCH no son asociativos.
+- DWG depende de ODA File Converter instalado aparte (no incluido).
+  https://www.opendesign.com/guestfiles/oda_file_converter
+
+DESCARGAS Y VERSIONES
+https://github.com/jorgelhm1999-blip/PAVIMENTA/releases
+Los ZIP y versiones se nombran V1, V2, V3... El ZIP «Source code» de GitHub
+es código fuente; para usar la aplicación descarga Windows_x64.zip.
+
+Para comunicar un fallo: indica V1, adjunta un DXF recortado y describe
+qué recinto esperabas obtener. El registro está en tu carpeta de usuario,
+subcarpeta .pavimenta, archivo pavimenta.log.
