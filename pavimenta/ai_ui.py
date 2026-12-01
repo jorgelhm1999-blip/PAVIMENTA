@@ -4,11 +4,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QFormLayout,QHBoxLayout,QLabel,QLineEdit,
                               QCheckBox,QComboBox,QPushButton,QDialogButtonBox,QTextEdit)
 
-from .ai import DEFAULT_MODEL,normalize_model,list_models,BATCH_SIZE,target_faces,make_batches
+from .ai import DEFAULT_MODEL,FALLBACK_MODELS,normalize_model,list_models,BATCH_SIZE,target_faces,make_batches
 
 
 class AIConfigDialog(QDialog):
-    def __init__(self,key,model,remember,parent=None):
+    def __init__(self,key,model,remember,parent=None,backup=True):
         super().__init__(parent)
         self.worker=None
         self.setWindowTitle("Configurar IA · Gemini")
@@ -28,7 +28,7 @@ class AIConfigDialog(QDialog):
         self.model=QComboBox()
         self.model.setEditable(True)
         self.model.addItem(model or DEFAULT_MODEL)
-        form.addRow("Modelo con visión y JSON",self.model)
+        form.addRow("Modelo principal · imágenes de entrada, JSON de salida",self.model)
         layout.addLayout(form)
         row=QHBoxLayout()
         self.test_btn=QPushButton("Comprobar clave y consultar modelos")
@@ -38,6 +38,12 @@ class AIConfigDialog(QDialog):
         link.setOpenExternalLinks(True)
         row.addWidget(link)
         layout.addLayout(row)
+        self.backup=QCheckBox("Usar modelos de respaldo si el principal no está disponible")
+        self.backup.setChecked(backup)
+        layout.addWidget(self.backup)
+        backup_hint=QLabel("Respaldos: "+" → ".join(FALLBACK_MODELS)+". Máximo un intento por modelo y grupo.\nSolo ante fallos temporales o modelo no encontrado; no ante cuota agotada (429), permisos o clave incorrecta.")
+        backup_hint.setWordWrap(True)
+        layout.addWidget(backup_hint)
         self.remember=QCheckBox("Recordar clave cifrada para este usuario de Windows")
         self.remember.setChecked(bool(remember) and os.name=="nt")
         self.remember.setEnabled(os.name=="nt")
@@ -91,13 +97,17 @@ class AIConfigDialog(QDialog):
 
 
 class AIRunDialog(QDialog):
-    def __init__(self,analysis,protect,notes,parent=None):
+    def __init__(self,analysis,protect,notes,parent=None,backup=True):
         super().__init__(parent)
         self.setWindowTitle("Revisar dibujo y activar IA")
         self.resize(620,380)
         layout=QVBoxLayout(self)
         targets=target_faces(analysis,protect)
         batches=make_batches(targets)
+        if backup:
+            notice=QLabel(f"Respaldo activado: hasta {len(batches)*3} intentos totales si fallan los modelos. Los intentos pueden consumir cuota.\n"+" → ".join(FALLBACK_MODELS))
+            notice.setWordWrap(True)
+            layout.addWidget(notice)
         preserved=len(analysis.faces)-len(targets)
         info=QLabel(f"Se analizarán {len(targets)} recintos en {len(batches)} consultas (hasta {BATCH_SIZE} por grupo).\n"
                     f"Se conservarán {preserved} recintos confirmados." if protect else

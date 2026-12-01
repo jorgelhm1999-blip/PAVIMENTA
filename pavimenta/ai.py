@@ -18,6 +18,7 @@ from .model import CATEGORIES
 from .project import face_key
 
 DEFAULT_MODEL = "gemini-4-hydrogen"
+FALLBACK_MODELS = ("gemini-3.8-flash", "gemini-3.6-flash")
 BATCH_SIZE = 24
 MAX_TARGETS = 500
 API_ROOT = "https://generativelanguage.googleapis.com/v1beta"
@@ -25,6 +26,12 @@ API_ROOT = "https://generativelanguage.googleapis.com/v1beta"
 
 class AIError(ValueError):
     pass
+
+
+class APIError(AIError):
+    def __init__(self,message,status=None):
+        super().__init__(message)
+        self.status=status
 
 
 class AICancelled(AIError):
@@ -78,9 +85,9 @@ def request_json(path, key, payload=None, timeout=60):
             500: "Gemini ha devuelto un error temporal. Puedes volver a ejecutar la IA.",
             503: "Gemini está ocupado. Puedes volver a ejecutar la IA más tarde.",
         }
-        raise AIError(messages.get(error.code,f"Gemini no pudo completar la consulta (HTTP {error.code}).")) from None
+        raise APIError(messages.get(error.code,f"Gemini no pudo completar la consulta (HTTP {error.code})."),error.code) from None
     except (TimeoutError,socket.timeout):
-        raise AIError("Gemini no respondió a tiempo. No se aplicaron cambios; puedes volver a ejecutar la IA.") from None
+        raise APIError("Gemini no respondió a tiempo. No se aplicaron cambios; puedes volver a ejecutar la IA.",504) from None
     except urllib.error.URLError:
         raise AIError("No se pudo conectar con Gemini. Comprueba la conexión o el acceso a la API desde tu red.") from None
     except (UnicodeError,json.JSONDecodeError):
@@ -118,6 +125,7 @@ class AIResult:
     face_keys: dict
     model: str
     requests: int
+    models_used: tuple = ()
 
 
 def target_faces(analysis,protect_confirmed=True):
@@ -212,7 +220,31 @@ def parse_response(response,ids):
         raise AIError("La IA devolvió IDs, categorías o datos incompletos no válidos. No se aplicaron cambios; puedes volver a ejecutarla.") from None
 
 
-def classify(analysis,key,model=DEFAULT_MODEL,protect_confirmed=True,notes="",progress=None,cancel=None):
+def generate_with_backup(payload,key,model,enabled=True,progress=None,cancel=None):
+    candidates=[normalize_model(model)]
+    if enabled:
+        candidates.extend(name for name in FALLBACK_MODELS if name not in candidates)
+    failures=[]
+    for index,name in enumerate(candidates):
+        check_cancelled(cancel)
+        if progress:
+            progress(f"IA: consultando {name} (modelo {index+1}/{len(candidates)})…")
+        try:
+            result=request_json("/models/"+name+":generateContent",key,payload)
+            check_cancelled(cancel)
+            return result,name,index+1
+        except APIError as error:
+            # Authentication, permission, invalid input and quota errors do not
+            # trigger fallback. Quota can be shared across models/projects.
+            if error.status not in {404,408,500,502,503,504}:
+                raise
+            failures.append(f"{name}: HTTP {error.status}")
+            if index+1<len(candidates) and progress:
+                progress(f"{name} no disponible (HTTP {error.status}). Probando respaldo {candidates[index+1]}…")
+    raise AIError("Ningún modelo respondió. "+"; ".join(failures)+". No se aplicaron cambios. Comprueba los modelos disponibles para tu clave o prueba más tarde.")
+
+
+def classify(analysis,key,model=DEFAULT_MODEL,protect_confirmed=True,notes="",progress=None,cancel=None,backup=True):
     from .ai_render import render_views
     model=normalize_model(model)
     faces=target_faces(analysis,protect_confirmed)
@@ -221,6 +253,8 @@ def classify(analysis,key,model=DEFAULT_MODEL,protect_confirmed=True,notes="",pr
         raise AIError("Todos los recintos están confirmados. Libera alguno como «Sin asignar» o desactiva la protección para revisarlos con IA.")
     keys={f.id:face_key(f) for f in faces}
     proposals=[]
+    used=[]
+    attempts=0
     for index,batch in enumerate(batches,1):
         check_cancelled(cancel)
         if progress:
@@ -252,10 +286,14 @@ def classify(analysis,key,model=DEFAULT_MODEL,protect_confirmed=True,notes="",pr
         if progress:
             progress(f"IA: consultando grupo {index}/{len(batches)} · {len(batch)} recintos…")
         check_cancelled(cancel)
-        response=request_json("/models/"+model+":generateContent",key,payload)
+        response,successful,count=generate_with_backup(payload,key,model,backup,progress,cancel)
+        attempts+=count
+        used.append(successful)
+        # Prefer the working model for subsequent groups in this execution.
+        model=successful
         check_cancelled(cancel)
         proposals.extend(parse_response(response,{f.id for f in batch}))
-    return AIResult(proposals,keys,model,len(batches))
+    return AIResult(proposals,keys,model,attempts,tuple(dict.fromkeys(used)))
 
 
 def apply_result(analysis,result,protect_confirmed=True):

@@ -329,6 +329,7 @@ class MainWindow(QMainWindow):
                 self.ai_remember=True
             except ValueError:
                 pass
+        self.ai_backup=self.preferences.value("ai_backup",True,type=bool)
         self.ai_runs=0
         self.ai_notes=""
         self.ai_running=False
@@ -525,7 +526,7 @@ class MainWindow(QMainWindow):
 
     def configure_ai(self):
         from .ai_ui import AIConfigDialog
-        dialog=AIConfigDialog(self.ai_key,self.ai_model,self.ai_remember,self)
+        dialog=AIConfigDialog(self.ai_key,self.ai_model,self.ai_remember,self,backup=self.ai_backup)
         if not dialog.exec():
             return False
         try:
@@ -535,6 +536,8 @@ class MainWindow(QMainWindow):
             self.error(str(exc))
             return False
         self.ai_key,self.ai_model,self.ai_remember=key,model,bool(remember and key)
+        self.ai_backup=dialog.backup.isChecked()
+        self.preferences.setValue("ai_backup",self.ai_backup)
         self.preferences.setValue("ai_model",model)
         if encrypted:
             self.preferences.setValue("ai_key_protected",encrypted)
@@ -556,7 +559,7 @@ class MainWindow(QMainWindow):
             return
         from .ai_ui import AIRunDialog
         try:
-            dialog=AIRunDialog(self.analysis,protect,self.ai_notes,self)
+            dialog=AIRunDialog(self.analysis,protect,self.ai_notes,self,backup=self.ai_backup)
         except ValueError as exc:
             self.error(str(exc))
             return
@@ -578,7 +581,7 @@ class MainWindow(QMainWindow):
 
         def action():
             return ai.classify(analysis,key,model,protect,notes,
-                               progress=lambda text:self.worker.progress.emit(text),cancel=cancel)
+                               progress=lambda text:self.worker.progress.emit(text),cancel=cancel,backup=self.ai_backup)
 
         def done(result):
             if cancel.is_set():
@@ -611,6 +614,7 @@ class MainWindow(QMainWindow):
         self.refresh()
         self.ai_run_btn.setText("Actuar de nuevo con IA")
         summary=f"IA finalizada · {stats['proposed']} propuestas · {stats['uncertain']} dudosos · ejecución {self.ai_runs}"
+        summary+=" · "+", ".join(result.models_used or (result.model,))
         self.ai_status.setText(summary)
         self.messages.append("\n"+summary+". Revisa y confirma las propuestas, corrige con la herramienta de asignación o pulsa «Actuar de nuevo con IA». Las propuestas IA aún no están confirmadas.")
         self.statusBar().showMessage(summary)

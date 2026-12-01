@@ -1,4 +1,4 @@
-PAVIMENTA V5 · BETA PARA WINDOWS 10/11, 64 BITS
+PAVIMENTA V6 · BETA PARA WINDOWS 10/11, 64 BITS
 
 1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
    No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
@@ -65,7 +65,7 @@ Se pueden cambiar los nombres desde Ajustes. Se ignoran mayúsculas,
 espacios sobrantes y prefijos de referencia externa «XREF|» en los nombres.
 
 COMPROBACIÓN RÁPIDA DE V3
-Abre Ejemplos/Glorieta_contorno_abierto_V5.dxf. Aunque el límite esté
+Abre Ejemplos/Glorieta_contorno_abierto_V6.dxf. Aunque el límite esté
 abierto, elige «Asignar · Isleta» y pulsa en el círculo central: se sombrea.
 APARCAMIENTO_LIN sigue funcionando como alias de APARCAM_LIN.
 Con contorno abierto, la exportación avisa de que el límite global no se
@@ -103,6 +103,12 @@ https://github.com/jorgelhm1999-blip/PAVIMENTA/releases
 Los ZIP y versiones se nombran V1, V2, V3... El ZIP «Source code» de GitHub
 es código fuente; para usar la aplicación descarga Windows_x64.zip.
 
-Para comunicar un fallo: indica V5, adjunta un DXF recortado y describe
+Para comunicar un fallo: indica V6, adjunta un DXF recortado y describe
 qué recinto esperabas obtener. El registro está en tu carpeta de usuario,
 subcarpeta .pavimenta, archivo pavimenta.log.
+
+
+V6 · MODELOS DE RESPALDO
+Configurar IA permite activar/desactivar los respaldos gemini-3.8-flash y gemini-3.6-flash. Se prueba el siguiente ante HTTP 404, 408, 500, 502, 503 o 504; máximo tres intentos por grupo, sin bucles. Un 429 de cuota, un problema de clave o permisos detiene la consulta. Los intentos pueden consumir cuota y los respaldos requieren disponibilidad y acceso en tu cuenta; no garantizan acceso gratuito. La aplicación muestra el modelo consultado y los modelos que produjeron el resultado. Una vez funciona un respaldo se prefiere para los grupos siguientes de esa ejecución.
+
+Estos modelos reciben imágenes y devuelven texto estructurado JSON. La salida Text es la adecuada: los sombreados los crea el motor CAD, no un generador de imágenes. Referencias: https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash y https://ai.google.dev/gemini-api/docs/models/gemini-3.6-flash

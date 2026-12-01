@@ -1,12 +1,12 @@
-# PAVIMENTA V5
+# PAVIMENTA V6
 
 Beta de escritorio para Windows que delimita y sombrea pavimentos de proyectos de urbanización a partir de capas normalizadas de un DXF/DWG.
 
-**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V5_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
+**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V6_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
 
 **Corregido en V3:** un contorno global abierto ya no bloquea la asignación de una isleta u otro recinto cerrado. Solo se marcan los extremos abiertos con círculos rojos. La capa de aparcamiento predeterminada es `APARCAM_LIN` (se sigue aceptando `APARCAMIENTO_LIN` para compatibilidad).
 
-La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V5.dxf** para comprobar la asignación sin cerrar todo el límite.
+La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V6.dxf** para comprobar la asignación sin cerrar todo el límite.
 
 **V4:** todos los HATCH exportados tienen color **Por capa (BYLAYER)**, tanto sólidos como con patrón. Mantienen los colores de las capas PAV_SOMB_*; cambiar el color de una capa en AutoCAD actualiza sus sombreados.
 
@@ -54,7 +54,7 @@ La aplicación valida IDs y categorías y aplica el resultado solamente cuando t
 
 La clave permanece en memoria hasta cerrar la aplicación. Opcionalmente puede recordarse con **cifrado DPAPI para el usuario de Windows actual**. No se incluye en el repositorio, el ejecutable, los proyectos guardados ni los registros. El modelo elegido sí se recuerda. No se necesita Vercel.
 
-La consulta requiere conexión y puede consumir cuota de tu API. No hay peticiones ni reintentos automáticos. Las pruebas de esta entrega simulan las respuestas de Gemini y comprueban el flujo de peticiones, las imágenes, la validación y la interfaz. **No se ha realizado una consulta real con una clave del usuario**; la primera prueba real se hace desde el ejecutable con tu clave, modelo y plano.
+La consulta requiere conexión y puede consumir cuota de tu API. No hay consultas automáticas al abrir o editar. V6 puede probar modelos de respaldo en una consulta iniciada por el usuario. Las pruebas de esta entrega simulan las respuestas de Gemini y comprueban el flujo de peticiones, las imágenes, la validación y la interfaz. **No se ha realizado una consulta real con una clave del usuario**; la primera prueba real se hace desde el ejecutable con tu clave, modelo y plano.
 
 Referencias de implementación: [GenerateContent REST](https://ai.google.dev/api/generate-content), [visión](https://ai.google.dev/gemini-api/docs/generate-content/image-understanding), [salida estructurada](https://ai.google.dev/gemini-api/docs/generate-content/structured-output).
 
@@ -98,6 +98,12 @@ GitHub Actions ejecuta las pruebas y genera el paquete en cada cambio de `main`.
 
 ## Versiones V1, V2, V3…
 
-La fuente de versión es el archivo `VERSION`. Para una nueva entrega: incrementar a `V6`, actualizar la documentación y las notas de versión; enviar a `main`. El flujo crea el tag y la Release con ese nombre. Una versión ya publicada en otro commit no se reemplaza: debe incrementarse. Una reejecución del mismo commit permite volver a subir su paquete.
+La fuente de versión es el archivo `VERSION`. Para una nueva entrega: incrementar a `V7`, actualizar la documentación y las notas de versión; enviar a `main`. El flujo crea el tag y la Release con ese nombre. Una versión ya publicada en otro commit no se reemplaza: debe incrementarse. Una reejecución del mismo commit permite volver a subir su paquete.
 
 Para analizar un fallo: indicar la versión, qué zonas deberían quedar sombreadas y facilitar un DXF recortado con las capas afectadas. El registro local está en `.pavimenta/pavimenta.log`, dentro de la carpeta de usuario.
+
+
+V6 · MODELOS DE RESPALDO
+Configurar IA permite activar/desactivar los respaldos gemini-3.8-flash y gemini-3.6-flash. Se prueba el siguiente ante HTTP 404, 408, 500, 502, 503 o 504; máximo tres intentos por grupo, sin bucles. Un 429 de cuota, un problema de clave o permisos detiene la consulta. Los intentos pueden consumir cuota y los respaldos requieren disponibilidad y acceso en tu cuenta; no garantizan acceso gratuito. La aplicación muestra el modelo consultado y los modelos que produjeron el resultado. Una vez funciona un respaldo se prefiere para los grupos siguientes de esa ejecución.
+
+Estos modelos reciben imágenes y devuelven texto estructurado JSON. La salida Text es la adecuada: los sombreados los crea el motor CAD, no un generador de imágenes. Referencias: https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash y https://ai.google.dev/gemini-api/docs/models/gemini-3.6-flash

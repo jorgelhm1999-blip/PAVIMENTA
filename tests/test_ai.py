@@ -280,3 +280,43 @@ def test_windows_key_encryption_roundtrip():
     encoded=protect_key(key)
     assert key not in encoded
     assert unprotect_key(encoded)==key
+
+
+def test_backup_switches_on_503_and_reports_model(monkeypatch):
+    calls=[]
+    def request(path,*args,**kwargs):
+        calls.append(path)
+        if len(calls)==1:
+            raise ai.APIError('ocupado',503)
+        return {'ok':True}
+    monkeypatch.setattr(ai,'request_json',request)
+    result,model,count=ai.generate_with_backup({},'dummy',ai.DEFAULT_MODEL)
+    assert result=={'ok':True} and model==ai.FALLBACK_MODELS[0] and count==2
+    assert len(calls)==2
+
+
+@pytest.mark.parametrize('status',[400,401,403,429])
+def test_backup_does_not_retry_quota_or_credentials(monkeypatch,status):
+    calls=[]
+    def request(*args,**kwargs):
+        calls.append(1)
+        raise ai.APIError('error',status)
+    monkeypatch.setattr(ai,'request_json',request)
+    with pytest.raises(ai.APIError):
+        ai.generate_with_backup({},'dummy',ai.DEFAULT_MODEL)
+    assert len(calls)==1
+
+
+def test_backup_is_bounded_and_can_be_disabled(monkeypatch):
+    calls=[]
+    def request(*args,**kwargs):
+        calls.append(1)
+        raise ai.APIError('ocupado',503)
+    monkeypatch.setattr(ai,'request_json',request)
+    with pytest.raises(ai.AIError,match='Ningún modelo'):
+        ai.generate_with_backup({},'dummy',ai.DEFAULT_MODEL)
+    assert len(calls)==3
+    calls.clear()
+    with pytest.raises(ai.AIError):
+        ai.generate_with_backup({},'dummy',ai.DEFAULT_MODEL,enabled=False)
+    assert len(calls)==1
