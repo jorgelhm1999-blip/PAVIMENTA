@@ -33,7 +33,7 @@ def save_project(destination, source, analysis, extra_lines):
         "source": os.path.relpath(source, destination.parent),
         "source_sha256": file_hash(source), "settings": asdict(analysis.settings),
         "closures": [{"coordinates": list(l.geometry.coords), "category": l.category} for l in extra_lines],
-        "faces": [{"key": face_key(f), "material": f.material, "confirmed": f.confirmed} for f in analysis.faces],
+        "faces": [{"key": face_key(f), "material": f.material, "confirmed": f.confirmed, "reason":f.reason} for f in analysis.faces],
     }
     fd, temp = tempfile.mkstemp(dir=destination.parent, suffix=".json")
     try:
@@ -73,5 +73,7 @@ def restore_faces(analysis, saved):
             face.material, face.confirmed = row["material"], bool(row["confirmed"])
             if face.confirmed:
                 face.reason = "Asignación confirmada recuperada del proyecto."
+            elif isinstance(row.get("reason"),str):
+                face.reason = row["reason"][:500]
             restored += 1
     return restored

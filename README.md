@@ -1,12 +1,12 @@
-# PAVIMENTA V4
+# PAVIMENTA V5
 
 Beta de escritorio para Windows que delimita y sombrea pavimentos de proyectos de urbanización a partir de capas normalizadas de un DXF/DWG.
 
-**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V4_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
+**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V5_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
 
 **Corregido en V3:** un contorno global abierto ya no bloquea la asignación de una isleta u otro recinto cerrado. Solo se marcan los extremos abiertos con círculos rojos. La capa de aparcamiento predeterminada es `APARCAM_LIN` (se sigue aceptando `APARCAMIENTO_LIN` para compatibilidad).
 
-La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V4.dxf** para comprobar la asignación sin cerrar todo el límite.
+La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V5.dxf** para comprobar la asignación sin cerrar todo el límite.
 
 **V4:** todos los HATCH exportados tienen color **Por capa (BYLAYER)**, tanto sólidos como con patrón. Mantienen los colores de las capas PAV_SOMB_*; cambiar el color de una capa en AutoCAD actualiza sus sombreados.
 
@@ -39,6 +39,25 @@ En la glorieta sintética incluida, desde el centro: **ISLETA → anillo ACERA �
 
 **Guardar proyecto** conserva asignaciones, ajustes y cierres en `.pavimenta.json`. Mantener el CAD junto al proyecto en su ubicación relativa. Si cambia su contenido, se impide aplicar asignaciones antiguas a geometrías nuevas; debe recalcularse abriéndolo como CAD nuevo. Al añadir cierres, solo se recuperan asignaciones cuya geometría no cambió.
 
+## IA opcional en V5 · EXE + clave propia de Gemini
+
+1. Pulsa **Configurar IA…**, introduce tu clave de [Google AI Studio](https://aistudio.google.com/apikey) y elige un modelo con visión y salida JSON. **Comprobar clave y consultar modelos** recupera los disponibles para tu cuenta; el identificador también es editable. Modelo inicial: `gemini-4-hydrogen`, según la documentación consultada para esta entrega. Si tu cuenta no dispone de él, consulta los modelos y selecciona otro compatible.
+2. Revisa y completa los cierres que necesites. La IA no se ejecuta al abrir un dibujo, corregirlo o añadir cierres.
+3. Pulsa **Proponer pavimentos con IA**. Verás el número de recintos y consultas, los extremos abiertos detectados y un cuadro para indicaciones opcionales. Marca **He revisado los cierres…** para habilitar **Ejecutar IA**.
+4. Al terminar aparecen propuestas de pavimentos, sin confirmarse automáticamente. La valoración alta/media/baja es una apreciación del modelo, no una probabilidad calibrada. Las propuestas de confianza baja quedan **Sin asignar**.
+5. Revisa y confirma lo correcto. Corrige a mano lo que haga falta. Puedes pulsar **Actuar de nuevo con IA**: por defecto se conservan todos los recintos confirmados, incluidas tus correcciones manuales. Para volver a analizar uno confirmado, asígnalo a **Sin asignar** o desmarca **Conservar recintos confirmados** antes de consultar.
+6. **Deshacer último cambio** permite revertir una propuesta IA completa o una asignación manual. Puedes cancelar una consulta; la petición en curso puede tardar hasta su límite de espera en terminar, y se descarta su resultado.
+
+Cada grupo de hasta 24 recintos envía directamente a la API de Gemini dos PNG numerados (vista general y detalle), categorías de bordes, superficies, coordenadas relativas y relaciones entre recintos. No se envía el archivo DWG/DXF completo ni su ruta, aunque las imágenes y metadatos contienen información del proyecto. Los colores de las líneas en esas imágenes representan capas de borde; las propuestas no confirmadas anteriores no se usan como relleno para orientar artificialmente al modelo.
+
+La aplicación valida IDs y categorías y aplica el resultado solamente cuando todos los grupos han terminado correctamente. Una respuesta inválida, un fallo de cuota/red o una cancelación conservan las asignaciones anteriores. Máximo de esta beta: 500 recintos por ejecución. La IA clasifica regiones existentes: no crea límites nuevos ni repara bordes por su cuenta.
+
+La clave permanece en memoria hasta cerrar la aplicación. Opcionalmente puede recordarse con **cifrado DPAPI para el usuario de Windows actual**. No se incluye en el repositorio, el ejecutable, los proyectos guardados ni los registros. El modelo elegido sí se recuerda. No se necesita Vercel.
+
+La consulta requiere conexión y puede consumir cuota de tu API. No hay peticiones ni reintentos automáticos. Las pruebas de esta entrega simulan las respuestas de Gemini y comprueban el flujo de peticiones, las imágenes, la validación y la interfaz. **No se ha realizado una consulta real con una clave del usuario**; la primera prueba real se hace desde el ejecutable con tu clave, modelo y plano.
+
+Referencias de implementación: [GenerateContent REST](https://ai.google.dev/api/generate-content), [visión](https://ai.google.dev/gemini-api/docs/generate-content/image-understanding), [salida estructurada](https://ai.google.dev/gemini-api/docs/generate-content/structured-output).
+
 ## DWG y Civil 3D
 
 DXF funciona sin conversor. Para DWG se necesita [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter) instalado por el usuario; se detecta en `Program Files/ODA` o se selecciona su ejecutable desde Ajustes. No se distribuye ODA ni se necesita una clave API.
@@ -53,7 +72,7 @@ Se trabaja sobre líneas, arcos, círculos, elipses, splines y polilíneas del e
 - **Curvas:** se discretizan con desviación máxima configurada (1 cm por defecto); los HATCH y límites de salida contienen segmentos y no son asociativos. Las mediciones corresponden a esa discretización.
 - **Contorno:** cuando está completamente cerrado, recorta todos los recintos al límite de actuación. Si falta o está abierto, se permite trabajar con las regiones finitas que realmente delimitan las líneas del dibujo, sin inventar una envolvente ni rellenar espacio abierto. Ese modo no garantiza el límite global: hay que revisar los recintos y confirmar la exportación parcial. Se conservan las exclusiones anidadas que sí estén definidas por bucles cerrados.
 - **Planta:** proyección XY. Revisar la coincidencia entre superficies que difieran en Z. No interpreta espacio papel.
-- **Patrones:** SOLID, ANSI31, ANSI32 y AR-CONC; patrón/escala/ángulo globales en V4 y editables por capa en AutoCAD. El color de vista previa es una ayuda para revisar; el patrón elegido se aplica al exportar.
+- **Patrones:** SOLID, ANSI31, ANSI32 y AR-CONC; patrón/escala/ángulo globales en V5 y editables por capa en AutoCAD. El color de vista previa es una ayuda para revisar; el patrón elegido se aplica al exportar.
 
 La V3 incluye pruebas con contornos abiertos, asignación mediante clic real, cierres manuales, aparcamiento APARCAM_LIN y proyectos antiguos. La validación del trazado, capas y criterios del proyecto requiere un **DWG/DXF real**, además de la captura de referencia.
 
@@ -79,6 +98,6 @@ GitHub Actions ejecuta las pruebas y genera el paquete en cada cambio de `main`.
 
 ## Versiones V1, V2, V3…
 
-La fuente de versión es el archivo `VERSION`. Para una nueva entrega: incrementar a `V5`, actualizar la documentación y las notas de versión; enviar a `main`. El flujo crea el tag y la Release con ese nombre. Una versión ya publicada en otro commit no se reemplaza: debe incrementarse. Una reejecución del mismo commit permite volver a subir su paquete.
+La fuente de versión es el archivo `VERSION`. Para una nueva entrega: incrementar a `V6`, actualizar la documentación y las notas de versión; enviar a `main`. El flujo crea el tag y la Release con ese nombre. Una versión ya publicada en otro commit no se reemplaza: debe incrementarse. Una reejecución del mismo commit permite volver a subir su paquete.
 
 Para analizar un fallo: indicar la versión, qué zonas deberían quedar sombreadas y facilitar un DXF recortado con las capas afectadas. El registro local está en `.pavimenta/pavimenta.log`, dentro de la carpeta de usuario.

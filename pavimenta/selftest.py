@@ -53,7 +53,39 @@ def run(marker):
         assert any(f.material == "ISLETA" and f.confirmed for f in partial.faces)
         assert export_hatches(partial,Path(folder)/"isleta_local.dxf",partial_source) == 1
         assert all(item.pen().color().name() != "#ff616d" for item in window.canvas.source_items)
+        # Exercise the AI request contract, PNG rendering, parsing and GUI
+        # proposal application offline. No API key or paid request in the build.
+        from . import ai
+        from .ai_ui import AIRunDialog,AIConfigDialog
+        run_dialog=AIRunDialog(partial,True,"",window)
+        assert not run_dialog.run_button.isEnabled()
+        run_dialog.ready.setChecked(True)
+        assert run_dialog.run_button.isEnabled()
+        run_dialog.reject()
+        config_dialog=AIConfigDialog("",ai.DEFAULT_MODEL,False,window)
+        config_dialog.reject()
+        original_request=ai.request_json
+        def fake_request(path,key,payload=None,timeout=60):
+            parts=payload["contents"][0]["parts"]
+            assert len(parts)==3 and parts[1]["inlineData"]["mimeType"]=="image/png"
+            ids=json.loads(parts[0]["text"].split("IDs objetivo: ",1)[1].split("\n",1)[0])
+            rows=[{"id":i,"material":"ACERA","confianza":"media","motivo":"Prueba simulada del ejecutable"} for i in ids]
+            return {"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":json.dumps({"propuestas":rows})}]}}]}
+        ai.request_json=fake_request
+        try:
+            result=ai.classify(partial,"dummy-offline-test")
+        finally:
+            ai.request_json=original_request
+        stats=window.apply_ai_result(result)
+        assert stats["changed"]>0
+        assert any(f.material=="ISLETA" and f.confirmed for f in partial.faces)
+        assert window.ai_runs==1 and "Actuar de nuevo" in window.ai_run_btn.text()
+        window.undo()
+        if os.name=="nt":
+            from .credentials import protect_key,unprotect_key
+            assert unprotect_key(protect_key("dummy-offline-test"))=="dummy-offline-test"
         window.dirty = False
         window.close()
     Path(marker).write_text(json.dumps({"ok": True, "version": __version__, "faces": 10, "hatches": 10,
-                                      "open_contour_islet_assignment": True, "hatches_bylayer": True}), encoding="utf-8")
+                                      "open_contour_islet_assignment": True, "hatches_bylayer": True,
+                                      "ai_offline_contract":True,"live_api_tested":False}), encoding="utf-8")

@@ -1,4 +1,4 @@
-PAVIMENTA V4 · BETA PARA WINDOWS 10/11, 64 BITS
+PAVIMENTA V5 · BETA PARA WINDOWS 10/11, 64 BITS
 
 1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
    No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
@@ -27,6 +27,36 @@ Todos los sombreados y límites se exportan con color Por capa (BYLAYER).
 El color visible lo determina su capa PAV_SOMB_* o PAV_LIM_*. Puedes
 cambiar el color de la capa en AutoCAD para actualizar sus entidades.
 
+IA OPCIONAL (V5)
+1. Configurar IA: introduce una clave propia de Gemini. Puedes obtenerla en
+   https://aistudio.google.com/apikey
+   Elige un modelo con visión y JSON. «Comprobar clave y consultar modelos»
+   permite recuperar los disponibles para tu cuenta. El modelo es editable.
+2. Revisa y cierra las zonas del dibujo que quieras analizar.
+3. Pulsa «Proponer pavimentos con IA». Marca «He revisado los cierres…»
+   y pulsa «Ejecutar IA». Antes de enviar se indican recintos y consultas.
+4. Revisa la propuesta: aún no está confirmada. Las zonas de valoración
+   baja quedan «Sin asignar». Confirma lo correcto o corrige con un clic.
+5. «Actuar de nuevo con IA» repite la consulta cuando tú lo decidas.
+   Por defecto respeta los recintos confirmados y tus correcciones manuales.
+   Si quieres que revise uno ya confirmado, asígnalo a «Sin asignar» o
+   desmarca «Conservar recintos confirmados».
+6. «Deshacer último cambio» revierte una propuesta completa. Cancelar
+   descarta la consulta: la petición en curso puede tardar en finalizar.
+
+La IA nunca se activa al abrir o editar el dibujo. No repara cierres ni
+inventa geometría: clasifica recintos cerrados que ya existen.
+Se envían a Gemini vistas del plano y datos de las zonas (no el DWG/DXF
+completo). La consulta usa internet y puede consumir cuota de tu API.
+La clave dura esta sesión o puede recordarse cifrada para tu usuario de
+Windows. No se guarda dentro del proyecto ni del ejecutable. No se necesita
+Vercel. Se conservan las funciones manuales y el color Por capa de V4.
+
+La primera consulta REAL se realizará con tu clave desde el ejecutable.
+Las pruebas automáticas de IA utilizan respuestas simuladas: comprueban
+la comunicación programada y el flujo de revisión, no la precisión del
+modelo al interpretar un proyecto real.
+
 CAPAS PREDETERMINADAS
 ACERA_LIN / ISLETA_LIN / MEDIANA_LIN / APARCAM_LIN
 CARRIL BICI_LIN / CONTORNO_LIN
@@ -35,7 +65,7 @@ Se pueden cambiar los nombres desde Ajustes. Se ignoran mayúsculas,
 espacios sobrantes y prefijos de referencia externa «XREF|» en los nombres.
 
 COMPROBACIÓN RÁPIDA DE V3
-Abre Ejemplos/Glorieta_contorno_abierto_V4.dxf. Aunque el límite esté
+Abre Ejemplos/Glorieta_contorno_abierto_V5.dxf. Aunque el límite esté
 abierto, elige «Asignar · Isleta» y pulsa en el círculo central: se sombrea.
 APARCAMIENTO_LIN sigue funcionando como alias de APARCAM_LIN.
 Con contorno abierto, la exportación avisa de que el límite global no se
@@ -47,7 +77,7 @@ Rueda: zoom. Botón derecho o central arrastrado: desplazamiento.
 «Añadir cierre»: dos clics con ajuste a bordes cercanos. «Cerrar CONTORNO»
 permite completar su límite. Son cierres de cálculo y no alteran el origen.
 
-LÍMITES CONOCIDOS DE LA V4
+LÍMITES CONOCIDOS DE LA V5
 - Una capa de borde NO identifica de forma infalible el lado del pavimento.
   La clasificación es una propuesta por vecindad que debes revisar.
 - Las curvas se discretizan con desviación configurada (por defecto 1 cm).
@@ -73,6 +103,6 @@ https://github.com/jorgelhm1999-blip/PAVIMENTA/releases
 Los ZIP y versiones se nombran V1, V2, V3... El ZIP «Source code» de GitHub
 es código fuente; para usar la aplicación descarga Windows_x64.zip.
 
-Para comunicar un fallo: indica V4, adjunta un DXF recortado y describe
+Para comunicar un fallo: indica V5, adjunta un DXF recortado y describe
 qué recinto esperabas obtener. El registro está en tu carpeta de usuario,
 subcarpeta .pavimenta, archivo pavimenta.log.

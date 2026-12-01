@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 import sys
 import tempfile
+import threading
 
 from PySide6.QtCore import Qt, Signal, QThread, QSettings, QRectF
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QBrush, QIcon, QPixmap, QFont
@@ -13,7 +14,7 @@ from PySide6.QtWidgets import (
     QGraphicsPathItem, QFileDialog, QMessageBox, QGroupBox, QTableWidget,
     QTableWidgetItem, QHeaderView, QAbstractItemView, QCheckBox, QTextEdit,
     QDialog, QFormLayout, QDoubleSpinBox, QLineEdit, QDialogButtonBox,
-    QProgressBar, QInputDialog,
+    QProgressBar, QInputDialog, QProgressDialog,
 )
 from shapely.geometry import Point, LineString
 from shapely.ops import nearest_points
@@ -25,6 +26,8 @@ from .cad import load_drawing, export_hatches
 from .geometry import analyze, propose
 from .demo import create_demo
 from .project import save_project, read_project, restore_faces, face_key
+from . import ai
+from .credentials import protect_key,unprotect_key
 
 
 STYLE = """
@@ -74,6 +77,7 @@ def app_icon():
 class Worker(QThread):
     success = Signal(object)
     failure = Signal(str)
+    progress = Signal(str)
 
     def __init__(self, action):
         super().__init__()
@@ -315,6 +319,21 @@ class MainWindow(QMainWindow):
         self.selected, self.closure_start = None, None
         self.dirty = False
         self.worker = None
+        self.ai_key=""
+        self.ai_model=str(self.preferences.value("ai_model",ai.DEFAULT_MODEL))
+        self.ai_remember=False
+        encrypted=self.preferences.value("ai_key_protected","")
+        if encrypted:
+            try:
+                self.ai_key=unprotect_key(str(encrypted))
+                self.ai_remember=True
+            except ValueError:
+                pass
+        self.ai_runs=0
+        self.ai_notes=""
+        self.ai_running=False
+        self.ai_cancel=None
+        self.ai_progress_dialog=None
         container = QWidget()
         self.setCentralWidget(container)
         root = QVBoxLayout(container)
@@ -336,6 +355,22 @@ class MainWindow(QMainWindow):
         self.subtitle = QLabel("Delimita · revisa · sombrea     /     DWG y DXF en coordenadas originales")
         self.subtitle.setStyleSheet("color:#8fa4bf;margin-bottom:10px")
         root.addWidget(self.subtitle)
+        ai_row=QHBoxLayout()
+        self.ai_run_btn=QPushButton("Proponer pavimentos con IA")
+        self.ai_run_btn.setObjectName("primary")
+        self.ai_run_btn.clicked.connect(self.run_ai)
+        ai_row.addWidget(self.ai_run_btn)
+        ai_config_btn=QPushButton("Configurar IA…")
+        ai_config_btn.clicked.connect(self.configure_ai)
+        ai_row.addWidget(ai_config_btn)
+        self.ai_protect=QCheckBox("Conservar recintos confirmados")
+        self.ai_protect.setChecked(True)
+        self.ai_protect.setToolTip("Las correcciones manuales quedan protegidas. Para revisar una de nuevo, asígnala a «Sin asignar» o desmarca esta opción.")
+        ai_row.addWidget(self.ai_protect)
+        self.ai_status=QLabel("IA sin ejecutar · Se activa solo al pulsar el botón")
+        self.ai_status.setWordWrap(True)
+        ai_row.addWidget(self.ai_status,1)
+        root.addLayout(ai_row)
         splitter = QSplitter()
         left = QWidget()
         side = QVBoxLayout(left)
@@ -357,7 +392,7 @@ class MainWindow(QMainWindow):
         hint.setStyleSheet("color:#8fa4bf;font-size:12px")
         hint.setWordWrap(True)
         tl.addWidget(hint)
-        for text, action in [("Confirmar propuesta seleccionada", self.confirm_one), ("Confirmar todas las propuestas…", self.confirm_all), ("Deshacer asignación", self.undo), ("Deshacer último cierre", self.undo_closure), ("Volver a analizar", self.reanalyze)]:
+        for text, action in [("Confirmar propuesta seleccionada", self.confirm_one), ("Confirmar todas las propuestas…", self.confirm_all), ("Deshacer último cambio", self.undo), ("Deshacer último cierre", self.undo_closure), ("Volver a analizar", self.reanalyze)]:
             btn = QPushButton(text)
             btn.clicked.connect(action)
             tl.addWidget(btn)
@@ -420,7 +455,7 @@ class MainWindow(QMainWindow):
         self.canvas.render(None)
         self.statusBar().showMessage("Preparado · Los sombreados se exportan en un archivo aparte.")
 
-    def busy(self, action, callback, title="Procesando dibujo…"):
+    def busy(self, action, callback, title="Procesando dibujo…", progress_handler=None):
         if self.worker and self.worker.isRunning():
             return
         self.centralWidget().setEnabled(False)
@@ -430,13 +465,22 @@ class MainWindow(QMainWindow):
         self.worker.success.connect(callback)
         self.worker.failure.connect(self.error)
         self.worker.finished.connect(self.finished)
+        if progress_handler:
+            self.worker.progress.connect(progress_handler)
         self.worker.start()
 
     def finished(self):
         self.centralWidget().setEnabled(True)
         self.progress.hide()
+        if self.ai_progress_dialog:
+            self.ai_progress_dialog.blockSignals(True)
+            self.ai_progress_dialog.close()
+            self.ai_progress_dialog=None
+        self.ai_running=False
 
     def error(self, message):
+        if self.ai_running:
+            self.ai_status.setText("IA detenida · Puedes corregir a mano o volver a ejecutarla")
         QMessageBox.warning(self, "PAVIMENTA · Revisa el dibujo", message)
         self.statusBar().showMessage("Operación detenida: revisa el aviso.")
 
@@ -467,6 +511,9 @@ class MainWindow(QMainWindow):
             self.drawing, self.analysis, issue = payload
             self.source, self.extras, self.project = Path(path), extras, project
             self.selected, self.history, self.dirty = None, [], False
+            self.ai_runs,self.ai_notes=0,""
+            self.ai_run_btn.setText("Proponer pavimentos con IA")
+            self.ai_status.setText("IA sin ejecutar · Revisa los cierres antes de activarla")
             if saved and self.analysis:
                 restore_faces(self.analysis, saved)
             self.subtitle.setText(f"{self.source.name}   /   {len(self.drawing.lines)} líneas de pavimentación   /   PAVIMENTA {__version__}")
@@ -475,6 +522,99 @@ class MainWindow(QMainWindow):
                 self.messages.setPlainText(issue + "\nPuedes añadir cierres de CONTORNO mediante dos clics y volver a analizar.")
             self.statusBar().showMessage("Dibujo abierto · Elige «Asignar · Pavimento» y haz clic dentro de un recinto cerrado.")
         self.busy(action, done)
+
+    def configure_ai(self):
+        from .ai_ui import AIConfigDialog
+        dialog=AIConfigDialog(self.ai_key,self.ai_model,self.ai_remember,self)
+        if not dialog.exec():
+            return False
+        try:
+            key,model,remember=dialog.values()
+            encrypted=protect_key(key) if remember and key else ""
+        except ValueError as exc:
+            self.error(str(exc))
+            return False
+        self.ai_key,self.ai_model,self.ai_remember=key,model,bool(remember and key)
+        self.preferences.setValue("ai_model",model)
+        if encrypted:
+            self.preferences.setValue("ai_key_protected",encrypted)
+        else:
+            self.preferences.remove("ai_key_protected")
+        self.statusBar().showMessage("Configuración IA guardada. La consulta comienza únicamente cuando pulses «Proponer con IA».")
+        return bool(key)
+
+    def run_ai(self):
+        if not self.analysis or not self.analysis.faces:
+            self.error("Todavía no hay recintos cerrados para analizar. Añade los cierres necesarios y vuelve a analizar el dibujo.")
+            return
+        if not self.ai_key and not self.configure_ai():
+            return
+        protect=self.ai_protect.isChecked()
+        targets=ai.target_faces(self.analysis,protect)
+        if not targets:
+            self.error("Todos los recintos están confirmados. Para revisar alguno, asígnalo a «Sin asignar» o desmarca «Conservar recintos confirmados».")
+            return
+        from .ai_ui import AIRunDialog
+        try:
+            dialog=AIRunDialog(self.analysis,protect,self.ai_notes,self)
+        except ValueError as exc:
+            self.error(str(exc))
+            return
+        if not dialog.exec():
+            return
+        self.ai_notes=dialog.notes.toPlainText()[:3000]
+        self.ai_cancel=threading.Event()
+        self.ai_running=True
+        self.ai_progress_dialog=QProgressDialog("Preparando consulta IA…","Cancelar",0,0,self)
+        self.ai_progress_dialog.setWindowTitle("PAVIMENTA · IA en curso")
+        self.ai_progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        self.ai_progress_dialog.setMinimumDuration(0)
+        self.ai_progress_dialog.setAutoClose(False)
+        self.ai_progress_dialog.canceled.connect(self.cancel_ai)
+        self.ai_progress_dialog.show()
+        analysis=self.analysis
+        key,model,notes=self.ai_key,self.ai_model,self.ai_notes
+        cancel=self.ai_cancel
+
+        def action():
+            return ai.classify(analysis,key,model,protect,notes,
+                               progress=lambda text:self.worker.progress.emit(text),cancel=cancel)
+
+        def done(result):
+            if cancel.is_set():
+                self.ai_status.setText("IA cancelada · Se conservan las asignaciones anteriores")
+                return
+            try:
+                self.apply_ai_result(result,protect)
+            except ValueError as exc:
+                self.error(str(exc))
+        self.busy(action,done,"Consultando IA…",self.ai_progress)
+
+    def ai_progress(self,message):
+        self.ai_status.setText(message)
+        self.statusBar().showMessage(message)
+        if self.ai_progress_dialog:
+            self.ai_progress_dialog.setLabelText(message)
+
+    def cancel_ai(self):
+        if self.ai_cancel:
+            self.ai_cancel.set()
+        self.ai_status.setText("Cancelando IA · Esperando el fin de la petición actual")
+
+    def apply_ai_result(self,result,protect=True):
+        previous=[(f.material,f.confirmed,f.reason) for f in self.analysis.faces]
+        stats=ai.apply_result(self.analysis,result,protect)
+        self.history.append(previous)
+        self.history=self.history[-100:]
+        self.ai_runs+=1
+        self.dirty=True
+        self.refresh()
+        self.ai_run_btn.setText("Actuar de nuevo con IA")
+        summary=f"IA finalizada · {stats['proposed']} propuestas · {stats['uncertain']} dudosos · ejecución {self.ai_runs}"
+        self.ai_status.setText(summary)
+        self.messages.append("\n"+summary+". Revisa y confirma las propuestas, corrige con la herramienta de asignación o pulsa «Actuar de nuevo con IA». Las propuestas IA aún no están confirmadas.")
+        self.statusBar().showMessage(summary)
+        return stats
 
     def demo(self):
         if not self.can_replace():
