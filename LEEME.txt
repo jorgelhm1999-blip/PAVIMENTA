@@ -1,4 +1,4 @@
-PAVIMENTA V7 · BETA PARA WINDOWS 10/11, 64 BITS
+PAVIMENTA V8 · BETA PARA WINDOWS 10/11, 64 BITS
 
 1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
    No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
@@ -65,7 +65,7 @@ Se pueden cambiar los nombres desde Ajustes. Se ignoran mayúsculas,
 espacios sobrantes y prefijos de referencia externa «XREF|» en los nombres.
 
 COMPROBACIÓN RÁPIDA DE V3
-Abre Ejemplos/Glorieta_contorno_abierto_V7.dxf. Aunque el límite esté
+Abre Ejemplos/Glorieta_contorno_abierto_V8.dxf. Aunque el límite esté
 abierto, elige «Asignar · Isleta» y pulsa en el círculo central: se sombrea.
 APARCAMIENTO_LIN sigue funcionando como alias de APARCAM_LIN.
 Con contorno abierto, la exportación avisa de que el límite global no se
@@ -120,7 +120,7 @@ NOVEDADES V7: BORDILLOS, EXTREMOS Y NOMBRES
    divisiones interiores de parcelas. Las isletas circulares se proponen
    como glorietas y necesitan revisión.
 3. Selecciona tramos, aplica tipos II/III/IV/VI/IX-A/IX-B/IX-C, marca
-   Sin bordillo o divide por el punto del dibujo que quieras corregir.
+   Quitar seleccionado o divide por el punto del dibujo que quieras corregir.
    Quitados permite volver a ver y recuperar los descartados.
 4. Puedes añadir bordillos desde una línea existente o con dos puntos.
    Deshacer edición de bordillos revierte las correcciones de bordillos.
@@ -135,3 +135,16 @@ NOVEDADES V7: BORDILLOS, EXTREMOS Y NOMBRES
    en la interfaz, el CSV y las capas PAV_SOMB_*/PAV_LIM_*.
 9. Guardar proyecto conserva también nombres y revisión de bordillos.
    Se abren los proyectos de versiones anteriores.
+
+NOVEDADES V8: NUEVOS ENCUENTROS Y BORRADO DIRECTO
+- Mediana-calzada: bordillo III. Carril bici-acera: bordillo VI.
+- Quitar bordillo · clic en dibujo activa el borrado directo. El botón
+  queda marcado y el tramo bajo el cursor se resalta en rojo antes del clic.
+- Clic para quitar; Ctrl+Z para recuperar; Esc para salir; Supr para quitar
+  el seleccionado. También existe Quitar seleccionado en el panel.
+- Cada supresión se indica en pantalla y en la tabla (fila tachada).
+  Quitados muestra los descartados en gris y punteado para recuperarlos.
+- El borde del CAD original permanece; desaparece el bordillo añadido
+  y deja de exportarse. La supresión se conserva al guardar y regenerar.
+- Para aplicar los nuevos encuentros a un proyecto guardado, pulsa
+  Generar / actualizar bordillos. Se respetan las correcciones manuales.

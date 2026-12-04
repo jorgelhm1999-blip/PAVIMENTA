@@ -1,12 +1,12 @@
-PAVIMENTA V7 incorpora bordillos editables, captura visual de extremos y nombres de pavimentos.
+PAVIMENTA V8 añade criterios de bordillos y una herramienta de borrado por clic.
 
-- Propuestas tipo III en acera–calzada y acera–aparcamiento; IV en calzada–aparcamiento y en CONTORNO en contacto con acera; VI en perímetros de isletas circulares, pendientes de revisión como glorietas.
-- CONTORNO_LIN no se convierte entero en bordillo: las divisiones interiores de parcelas sin contacto con acera quedan fuera de la propuesta.
-- Pestaña Bordillos: selección en plano o tabla, cambio de tipo (II, III, IV, VI, IX-A, IX-B, IX-C), Sin bordillo, división por clic, incorporación desde líneas existentes o mediante dos puntos y deshacer.
-- Revisión explícita: solo se exportan los bordillos activos y confirmados, en capas BORDILLO_*. Se añade un CSV de longitudes y estado por tramo.
-- La regeneración conserva las ediciones manuales, también los tramos quitados y divididos. Si cambian las superficies, se solicita actualizar los bordillos antes de exportarlos.
-- Al acercar el cursor a un extremo durante un cierre o trazado manual aparece un marcador verde. La captura prioriza extremos y utiliza el mismo punto que muestra. La línea provisional anticipa el cierre.
-- Nombres de pavimentos editables, independientes de la función ACERA/MEDIANA/etc. que utiliza la IA. Los nuevos nombres aparecen en la interfaz, el CSV y las capas PAV_SOMB_*/PAV_LIM_*.
-- El proyecto guarda nombres y revisión de bordillos, y sigue abriendo los proyectos anteriores.
+- Encuentro mediana–calzada: bordillo tipo III.
+- Encuentro carril bici–acera: bordillo tipo VI. Las reglas usan la función de la superficie aunque cambie su nombre de acabado.
+- Quitar bordillo · clic en dibujo: botón marcado mientras está activo, preselección roja del tramo bajo el cursor y borrado inmediato al hacer clic, sin volver al panel entre tramos.
+- Selección más cómoda con radio de 14 píxeles, independiente del zoom; el resaltado y el clic usan el mismo criterio. Un clic en vacío no quita una selección anterior.
+- Confirmación visible del tramo quitado. Fila tachada en la tabla; opción Quitados en gris y punteado, sin confundirlo con una selección activa.
+- Ctrl+Z y Deshacer edición de bordillos permiten recuperar; Esc sale de la herramienta; Supr quita el tramo seleccionado. Se mantiene el botón explícito Quitar seleccionado.
+- Los descartes se conservan al guardar, abrir y regenerar; no se exportan. La línea del dibujo CAD de origen permanece intacta.
+- Se conservan las funciones y proyectos anteriores. Para aplicar los nuevos criterios a un proyecto guardado, pulsa Generar / actualizar bordillos y revisa las propuestas. Las correcciones manuales se respetan.
 
-Descarga **PAVIMENTA_V7_Windows_x64.zip**, extrae toda la carpeta y abre **PAVIMENTA.exe**. El DXF original se conserva. Las curvas de salida mantienen la discretización configurada. La asignación de bordillos debe revisarse con el plano y las soluciones de proyecto; no se infieren automáticamente pasos rebajados IX a partir de los pasos elevados.
+Descarga **PAVIMENTA_V8_Windows_x64.zip**, extrae toda la carpeta y abre **PAVIMENTA.exe**.

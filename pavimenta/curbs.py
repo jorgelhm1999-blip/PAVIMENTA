@@ -69,6 +69,10 @@ def generate(analysis):
                4 * math.pi * f.geometry.area / max(f.geometry.length**2, 1e-20) > .93
                for f in adjacent):
             kind, reason = "VI", "Perímetro de isleta circular: revisar como glorieta."
+        elif {"CARRIL BICI", "ACERA"} <= materials:
+            kind, reason = "VI", "Encuentro carril bici–acera."
+        elif {"MEDIANA", "CALZADA"} <= materials:
+            kind, reason = "III", "Encuentro mediana–calzada."
         elif {"ACERA", "CALZADA"} <= materials or {"ACERA", "APARCAMIENTO"} <= materials:
             kind, reason = "III", "Encuentro acera–calzada o acera–aparcamiento."
         elif {"CALZADA", "APARCAMIENTO"} <= materials:

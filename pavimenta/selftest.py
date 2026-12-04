@@ -31,6 +31,8 @@ def run(marker):
         from shapely import union_all
         generate(analysis)
         assert analysis.curbs and any(c.kind == "VI" for c in analysis.curbs)
+        assert any(c.kind == "III" and c.reason == "Encuentro mediana–calzada." for c in analysis.curbs)
+        assert any(c.kind == "VI" and c.reason == "Encuentro carril bici–acera." for c in analysis.curbs)
         assert abs(sum(c.geometry.length for c in analysis.curbs) - union_all([c.geometry for c in analysis.curbs]).length) < 1e-5
         selected = analysis.curbs[0]
         pieces = split(selected, selected.geometry.interpolate(.4, normalized=True))
@@ -62,6 +64,17 @@ def run(marker):
         window.show()
         app.processEvents()
         assert window.table.rowCount() == 10
+        erase_index = next(i for i, c in enumerate(analysis.curbs) if c.enabled)
+        erase_point = analysis.curbs[erase_index].geometry.interpolate(.37, normalized=True)
+        window.mode.setCurrentIndex(window.mode.findData("CURB_REMOVE"))
+        window.hover_snap(erase_point.x, erase_point.y)
+        assert window.canvas.hovered_curb == erase_index
+        assert window.canvas.curb_items[erase_index].pen().color().name() == "#ff526f"
+        window.canvas_click(erase_point.x, erase_point.y)
+        assert not analysis.curbs[erase_index].enabled
+        assert not window.canvas.curb_items[erase_index].isVisible()
+        window.undo_curb()
+        assert analysis.curbs[erase_index].enabled
         # Regression: a global contour gap must not disable assigning a closed
         # central islet, nor paint every source entity red.
         partial_source = Path(folder)/"contorno_abierto.dxf"
@@ -113,4 +126,5 @@ def run(marker):
     Path(marker).write_text(json.dumps({"ok": True, "version": __version__, "faces": 10, "hatches": 10,
                                       "open_contour_islet_assignment": True, "hatches_bylayer": True,
                                       "curbs_review_export_project":True,"custom_pavement_names":True,
+                                      "direct_curb_eraser":True,"median_and_cycleway_curbs":True,
                                       "ai_offline_contract":True,"live_api_tested":False}), encoding="utf-8")

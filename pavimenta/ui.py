@@ -8,7 +8,7 @@ import threading
 from copy import deepcopy
 
 from PySide6.QtCore import Qt, Signal, QThread, QSettings, QRectF
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QBrush, QIcon, QPixmap, QFont
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QBrush, QIcon, QPixmap, QFont, QShortcut, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QComboBox, QSplitter, QGraphicsView, QGraphicsScene,
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 from shapely.geometry import Point, LineString
 from shapely.ops import nearest_points
-from shapely import union_all
+from shapely import union_all, STRtree
 
 from . import __version__
 from .model import Settings, CATEGORIES, SourceLine, DEFAULT_LAYERS, normalize_layer
@@ -41,6 +41,7 @@ QGroupBox { color: #9fb0c6; border: 1px solid #2b3a50; border-radius: 9px; margi
 QGroupBox::title { subcontrol-origin: margin; left: 10px; }
 QPushButton { color: #e6edf6; background: #24344b; border: 1px solid #354963; border-radius: 6px; padding: 8px 11px; }
 QPushButton:hover { background: #354d6b; }
+QPushButton:checked { color: #ffffff; background: #8d3344; border: 2px solid #ff7788; }
 QPushButton:disabled { color: #67758a; background: #1b2636; }
 QPushButton#primary { color: #08251d; background: #69d6af; border-color: #69d6af; font-weight: 700; }
 QComboBox, QLineEdit, QDoubleSpinBox { background: #1a283c; color: #e6edf6; border: 1px solid #354963; padding: 6px; border-radius: 5px; }
@@ -117,6 +118,9 @@ class Canvas(QGraphicsView):
         self.label_items = []
         self.source_items = []
         self.curb_items = []
+        self.curb_rows = []
+        self.curb_tree = STRtree([])
+        self.selected_curb = self.hovered_curb = None
         self.snap_index = SnapIndex()
         self.snap_marker = self.closure_preview = None
         self.setMouseTracking(True)
@@ -131,6 +135,7 @@ class Canvas(QGraphicsView):
             self.pan = event.position().toPoint()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
         elif event.button() == Qt.MouseButton.LeftButton:
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
             p = self.mapToScene(event.position().toPoint())
             self.clicked.emit(p.x()+self.origin[0], self.origin[1]-p.y())
         else:
@@ -150,6 +155,7 @@ class Canvas(QGraphicsView):
 
     def leaveEvent(self, event):
         self.clear_snap()
+        self.highlight_curb(None)
         super().leaveEvent(event)
 
     def clear_snap(self):
@@ -195,6 +201,9 @@ class Canvas(QGraphicsView):
         self.scene().clear()
         self.items_by_id, self.issue_items, self.label_items, self.source_items = {}, [], [], []
         self.curb_items = []
+        self.curb_rows = []
+        self.curb_tree = STRtree([])
+        self.selected_curb = self.hovered_curb = None
         self.snap_index = SnapIndex(analysis.lines if analysis else [])
         if analysis is None:
             text = self.scene().addText("Abre un DWG / DXF\no prueba la glorieta de ejemplo")
@@ -274,16 +283,42 @@ class Canvas(QGraphicsView):
         for item in self.curb_items:
             self.scene().removeItem(item)
         self.curb_items = []
+        self.curb_rows = rows
+        self.curb_tree = STRtree([c.geometry for c in rows])
+        self.selected_curb, self.hovered_curb = selected, None
         for i, curb in enumerate(rows):
-            color = "#ffffff" if i == selected else curbs.CURB_TYPES[curb.kind] if curb.enabled else "#718096"
-            pen = QPen(QColor(color), 4 if i == selected else 2.5)
-            pen.setCosmetic(True)
-            if not curb.enabled or not curb.confirmed:
-                pen.setStyle(Qt.PenStyle.DashLine)
-            item = self.scene().addPath(self.path([curb.geometry.coords]), pen)
+            item = self.scene().addPath(self.path([curb.geometry.coords]), self.curb_pen(i))
             item.setZValue(5 if i != selected else 6)
             item.setToolTip(f"Bordillo #{i+1} · Tipo {curb.kind} · {'Activo' if curb.enabled else 'Sin bordillo'}\n{curb.reason}")
             self.curb_items.append(item)
+
+    def curb_pen(self, index, hover=False, removing=False):
+        curb = self.curb_rows[index]
+        color = ("#718096" if not curb.enabled else "#ff526f" if hover and removing else
+                 "#69ffd0" if hover else "#ffffff" if index == self.selected_curb else curbs.CURB_TYPES[curb.kind])
+        width = 1.5 if not curb.enabled else 5 if hover else 4 if index == self.selected_curb else 2.5
+        pen = QPen(QColor(color), width)
+        pen.setCosmetic(True)
+        if not curb.enabled:
+            pen.setStyle(Qt.PenStyle.DotLine)
+        elif not curb.confirmed and not hover:
+            pen.setStyle(Qt.PenStyle.DashLine)
+        return pen
+
+    def highlight_curb(self, index, removing=False):
+        previous, self.hovered_curb = self.hovered_curb, index
+        for i in {previous, index} - {None}:
+            if i < len(self.curb_items):
+                self.curb_items[i].setPen(self.curb_pen(i, hover=i == index, removing=removing))
+
+    def curb_at(self, x, y, removing=False):
+        point = Point(x, y)
+        reach = 14 / max(self.transform().m11(), 1e-10)
+        candidates = [int(i) for i in self.curb_tree.query(point.buffer(reach))
+                      if self.curb_items[int(i)].isVisible()
+                      and (not removing or self.curb_rows[int(i)].enabled)
+                      and self.curb_rows[int(i)].geometry.distance(point) <= reach]
+        return min(candidates, key=lambda i: self.curb_rows[i].geometry.distance(point), default=None)
 
     def fit_all(self):
         self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
@@ -450,6 +485,7 @@ class MainWindow(QMainWindow):
         self.mode.addItem("Añadir cierre · dos puntos", "CIERRE")
         self.mode.addItem("Cerrar CONTORNO · dos puntos", "CONTORNO")
         self.mode.addItem("Inspeccionar bordillo", "CURB_INSPECT")
+        self.mode.addItem("Quitar bordillo · clic directo", "CURB_REMOVE")
         self.mode.addItem("Dividir bordillo · clic en el punto de corte", "CURB_SPLIT")
         self.mode.addItem("Añadir bordillo · dos puntos", "CURB_ADD")
         self.mode.addItem("Añadir bordillo desde una línea existente", "CURB_SOURCE")
@@ -501,11 +537,16 @@ class MainWindow(QMainWindow):
             self.curb_kind.addItem("Bordillo tipo " + kind, kind)
         cl.addWidget(self.curb_kind)
         edit_row = QHBoxLayout()
-        for text, action in [("Aplicar tipo", self.assign_curb), ("Sin bordillo", self.remove_curb)]:
+        for text, action in [("Aplicar tipo", self.assign_curb), ("Quitar seleccionado", self.remove_curb)]:
             btn = QPushButton(text)
             btn.clicked.connect(action)
             edit_row.addWidget(btn)
         cl.addLayout(edit_row)
+        self.remove_tool_btn = QPushButton("Quitar bordillo · clic en dibujo")
+        self.remove_tool_btn.setCheckable(True)
+        self.remove_tool_btn.setToolTip("Activa la herramienta y haz clic en los tramos que quieras quitar. Se resaltan en rojo antes del clic. Esc: salir.")
+        self.remove_tool_btn.clicked.connect(self.toggle_remove_tool)
+        cl.addWidget(self.remove_tool_btn)
         self.curb_table = QTableWidget(0, 4)
         self.curb_table.setHorizontalHeaderLabels(["Nº", "Tipo", "m", "Estado"])
         self.curb_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -561,6 +602,12 @@ class MainWindow(QMainWindow):
         self.canvas = Canvas()
         self.canvas.clicked.connect(self.canvas_click)
         self.canvas.hovered.connect(self.hover_snap)
+        self.curb_delete_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self)
+        self.curb_delete_shortcut.activated.connect(self.delete_selected_curb)
+        self.undo_shortcut = QShortcut(QKeySequence.StandardKey.Undo, self)
+        self.undo_shortcut.activated.connect(self.undo_active_tool)
+        self.escape_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self.escape_shortcut.activated.connect(self.cancel_canvas_tool)
         rl.addWidget(self.canvas, 1)
         self.inspector = QLabel("Los recintos sin confirmar se dibujan con borde discontinuo.")
         self.inspector.setWordWrap(True)
@@ -864,11 +911,19 @@ class MainWindow(QMainWindow):
         for i, curb in enumerate(rows):
             state = "Quitado" if not curb.enabled else "✓" if curb.confirmed else "Revisar"
             for col, value in enumerate([i+1, curb.kind, f"{curb.geometry.length*self.settings.meters_per_unit:.2f}", state]):
-                self.curb_table.setItem(i, col, QTableWidgetItem(str(value)))
+                cell = QTableWidgetItem(str(value))
+                if not curb.enabled:
+                    cell.setForeground(QColor("#8b99aa"))
+                    font = cell.font()
+                    font.setStrikeOut(True)
+                    cell.setFont(font)
+                self.curb_table.setItem(i, col, cell)
         if self.selected_curb is not None and self.selected_curb < len(rows):
             self.curb_table.selectRow(self.selected_curb)
         else:
             self.selected_curb = None
+            self.curb_table.clearSelection()
+            self.curb_table.setCurrentCell(-1, -1)
         self.curb_table.blockSignals(False)
         self.canvas.render_curbs(rows, self.selected_curb)
         if rows:
@@ -892,14 +947,16 @@ class MainWindow(QMainWindow):
 
     def curb_click(self, x, y, divide=False):
         p = Point(x, y)
-        reach = 10 / max(self.canvas.transform().m11(), 1e-10)
-        candidates = [i for i, c in enumerate(self.analysis.curbs)
-                      if (c.enabled or self.show_removed.isChecked()) and c.geometry.distance(p) <= reach]
-        if not candidates or not self.show_curbs.isChecked():
-            self.statusBar().showMessage("Acércate a un bordillo visible para seleccionarlo.")
+        removing = self.mode.currentData() == "CURB_REMOVE"
+        index = self.canvas.curb_at(x, y, removing=removing)
+        if index is None:
+            self.statusBar().showMessage("No hay un bordillo bajo el cursor. Acércate al tramo hasta que se resalte.")
             return
-        index = min(candidates, key=lambda i: self.analysis.curbs[i].geometry.distance(p))
         self.selected_curb = index
+        if removing:
+            self.remove_curb()
+            self.canvas.highlight_curb(self.canvas.curb_at(x, y, removing=True), removing=True)
+            return
         if divide:
             try:
                 pieces = curbs.split(self.analysis.curbs[index], p)
@@ -929,7 +986,36 @@ class MainWindow(QMainWindow):
         self.edit_curb(self.curb_kind.currentData())
 
     def remove_curb(self):
+        if not self.analysis or self.selected_curb is None:
+            self.statusBar().showMessage("Selecciona un tramo o activa «Quitar bordillo · clic en dibujo».")
+            return
+        index = self.selected_curb
+        if not self.analysis.curbs[index].enabled:
+            self.statusBar().showMessage(f"El bordillo #{index+1} ya está quitado.")
+            return
         self.edit_curb(enabled=False)
+        message = f"Bordillo #{index+1} quitado. Deshacer: Ctrl+Z o «Deshacer edición de bordillos»."
+        self.statusBar().showMessage(message)
+        self.inspector.setText(message + "\nLa línea del CAD de origen se conserva; el bordillo ya no se exportará.")
+        self.messages.append(message)
+
+    def toggle_remove_tool(self, active):
+        self.mode.setCurrentIndex(self.mode.findData("CURB_REMOVE" if active else "CURB_INSPECT"))
+
+    def delete_selected_curb(self):
+        if self.mode.currentData().startswith("CURB_"):
+            self.remove_curb()
+
+    def undo_active_tool(self):
+        if self.mode.currentData().startswith("CURB_"):
+            self.undo_curb()
+        else:
+            self.undo()
+
+    def cancel_canvas_tool(self):
+        curb_mode = self.mode.currentData().startswith("CURB_")
+        self.mode.setCurrentIndex(self.mode.findData("CURB_INSPECT" if curb_mode else "INSPECT"))
+        self.change_mode()
 
     def confirm_curb(self):
         self.edit_curb()
@@ -960,8 +1046,10 @@ class MainWindow(QMainWindow):
             self.selected_curb = None
             self.dirty = True
             self.refresh()
+            self.statusBar().showMessage("Última edición de bordillos deshecha.")
 
     def visibility(self):
+        self.canvas.highlight_curb(None)
         for item in self.canvas.issue_items:
             item.setVisible(self.show_issues.isChecked())
         for item in self.canvas.label_items:
@@ -973,8 +1061,16 @@ class MainWindow(QMainWindow):
     def change_mode(self):
         self.closure_start = None
         self.canvas.clear_snap()
+        self.canvas.highlight_curb(None)
+        removing = self.mode.currentData() == "CURB_REMOVE"
+        self.remove_tool_btn.setChecked(removing)
+        self.remove_tool_btn.setText("Quitar bordillo · ACTIVO" if removing else "Quitar bordillo · clic en dibujo")
+        if removing:
+            self.show_curbs.setChecked(True)
         self.statusBar().showMessage(self.mode.currentText())
-        if self.mode.currentData().startswith("CURB_"):
+        if removing:
+            self.inspector.setText("QUITAR BORDILLO: el tramo bajo el cursor se resalta en rojo. Clic para quitar; Ctrl+Z para deshacer; Esc para salir.")
+        elif self.mode.currentData().startswith("CURB_"):
             self.inspector.setText("Selecciona un tramo para revisar su tipo. Puedes dividirlo, quitarlo o añadir bordillos con el tipo elegido.")
 
     def switch_review_tab(self, index):
@@ -989,6 +1085,17 @@ class MainWindow(QMainWindow):
         return self.canvas.snap_index.target(x, y, 10 / max(self.canvas.transform().m11(), 1e-10))[0]
 
     def hover_snap(self, x, y):
+        if self.mode.currentData() in {"CURB_INSPECT", "CURB_REMOVE", "CURB_SPLIT"} and self.analysis:
+            removing = self.mode.currentData() == "CURB_REMOVE"
+            index = self.canvas.curb_at(x, y, removing=removing)
+            self.canvas.highlight_curb(index, removing=removing)
+            if removing:
+                if index is not None:
+                    curb = self.analysis.curbs[index]
+                    self.statusBar().showMessage(f"Clic para quitar bordillo #{index+1} · Tipo {curb.kind} · {curb.geometry.length*self.settings.meters_per_unit:.2f} m · Ctrl+Z: deshacer")
+                else:
+                    self.statusBar().showMessage("Quitar bordillo activo · Acércate a un tramo hasta que se resalte en rojo · Esc: salir")
+            return
         if self.mode.currentData() not in {"CIERRE", "CONTORNO", "CURB_ADD"} or not self.drawing:
             return
         point, kind = self.canvas.snap_index.target(x, y, 10 / max(self.canvas.transform().m11(), 1e-10))
@@ -1031,7 +1138,7 @@ class MainWindow(QMainWindow):
         if not self.analysis:
             self.statusBar().showMessage("No se ha podido calcular el dibujo. Revisa el aviso inferior y vuelve a analizar.")
             return
-        if mode in {"CURB_INSPECT", "CURB_SPLIT"}:
+        if mode in {"CURB_INSPECT", "CURB_SPLIT", "CURB_REMOVE"}:
             self.curb_click(x, y, mode == "CURB_SPLIT")
             return
         if mode == "CURB_SOURCE":

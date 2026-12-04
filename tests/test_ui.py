@@ -242,3 +242,111 @@ def test_pavement_names_dialog_preserves_ai_roles(tmp_path):
     window.dirty = False
     window.close()
     app.processEvents()
+
+
+def test_direct_eraser_hover_click_visibility_no_stale_selection_and_keyboard_undo(tmp_path):
+    from PySide6.QtCore import QPointF, QPoint
+    from pavimenta.curbs import generate
+    app = QApplication.instance() or QApplication([])
+    source = tmp_path/'eraser.dxf'
+    create_demo(source)
+    original_bytes = source.read_bytes()
+    window = MainWindow()
+    window.source = source
+    window.drawing = load_drawing(source, window.settings)
+    window.analysis = analyze(window.drawing, window.settings)
+    generate(window.analysis)
+    window.analysis.curbs = [window.analysis.curbs[0]]
+    window.refresh(fit=True)
+    window.show()
+    app.processEvents()
+    window.show_curbs.setChecked(False)
+    QTest.mouseClick(window.remove_tool_btn, Qt.MouseButton.LeftButton)
+    assert window.mode.currentData() == 'CURB_REMOVE'
+    assert window.remove_tool_btn.isChecked()
+    assert window.show_curbs.isChecked()
+    target = window.analysis.curbs[0].geometry.interpolate(.37, normalized=True)
+    screen = window.canvas.mapFromScene(QPointF(target.x-window.canvas.origin[0], window.canvas.origin[1]-target.y)) + QPoint(2, 2)
+    QTest.mouseMove(window.canvas.viewport(), screen)
+    app.processEvents()
+    assert window.canvas.hovered_curb == 0
+    assert window.canvas.curb_items[0].pen().color().name() == '#ff526f'
+    QTest.mouseClick(window.canvas.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, screen)
+    app.processEvents()
+    assert not window.analysis.curbs[0].enabled
+    assert window.analysis.curbs[0].manual
+    assert not window.canvas.curb_items[0].isVisible()
+    assert window.curb_table.item(0, 3).text() == 'Quitado'
+    assert window.curb_table.item(0, 1).font().strikeOut()
+    assert 'quitado' in window.statusBar().currentMessage()
+    assert 'ya no se exportará' in window.inspector.text()
+    # Clicking empty space must never delete the prior selection or add history.
+    history_count = len(window.curb_history)
+    window.canvas_click(-10000, -10000)
+    assert len(window.curb_history) == history_count
+    window.show_removed.setChecked(True)
+    assert window.canvas.curb_items[0].isVisible()
+    assert window.canvas.curb_items[0].pen().color().name() == '#718096'
+    # Showing discarded tramos must not make them eraser targets again.
+    window.canvas_click(target.x, target.y)
+    assert len(window.curb_history) == history_count
+    window.canvas.setFocus()
+    QTest.keyClick(window.canvas, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    app.processEvents()
+    assert window.analysis.curbs[0].enabled
+    assert window.canvas.curb_items[0].isVisible()
+    assert window.remove_tool_btn.isChecked()
+    QTest.keyClick(window.canvas, Qt.Key.Key_Escape)
+    app.processEvents()
+    assert window.mode.currentData() == 'CURB_INSPECT'
+    assert not window.remove_tool_btn.isChecked()
+    window.curb_table.selectRow(0)
+    window.canvas.setFocus()
+    QTest.keyClick(window.canvas, Qt.Key.Key_Delete)
+    app.processEvents()
+    assert not window.analysis.curbs[0].enabled
+    assert source.read_bytes() == original_bytes
+    window.dirty = False
+    window.close()
+    app.processEvents()
+
+
+def test_manual_curb_can_be_erased_saved_and_regenerated_without_returning(tmp_path):
+    from pavimenta.curbs import generate, geometry_key
+    from pavimenta.project import save_project, read_project, restore_faces
+    app = QApplication.instance() or QApplication([])
+    source = tmp_path/'manual_curb.dxf'
+    create_demo(source)
+    window = MainWindow()
+    window.source = source
+    window.drawing = load_drawing(source, window.settings)
+    window.analysis = analyze(window.drawing, window.settings)
+    window.refresh(fit=True)
+    window.mode.setCurrentIndex(window.mode.findData('CURB_ADD'))
+    window.canvas_click(440010, 4460040)
+    window.canvas_click(440030, 4460040)
+    assert len(window.analysis.curbs) == 1
+    key = geometry_key(window.analysis.curbs[0].geometry)
+    p = window.analysis.curbs[0].geometry.interpolate(.5, normalized=True)
+    window.remove_tool_btn.click()
+    window.canvas_click(p.x, p.y)
+    assert not window.analysis.curbs[0].enabled
+    project = tmp_path/'erased.pavimenta.json'
+    save_project(project, source, window.analysis, window.extras)
+    src, settings, extras, saved = read_project(project)
+    recovered = analyze(load_drawing(src, settings), settings, extras)
+    restore_faces(recovered, saved)
+    generate(recovered)
+    match = next(c for c in recovered.curbs if geometry_key(c.geometry) == key)
+    assert not match.enabled
+    for f in recovered.faces:
+        f.confirmed = True
+    for c in recovered.curbs:
+        c.enabled = False
+    from pavimenta.cad import export_hatches
+    output = tmp_path/'without_curbs.dxf'
+    export_hatches(recovered, output, source)
+    assert not any(e.dxf.layer.startswith('BORDILLO_') for e in ezdxf.readfile(output).modelspace())
+    window.dirty = False
+    window.close()
+    app.processEvents()

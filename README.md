@@ -1,12 +1,12 @@
-# PAVIMENTA V7
+# PAVIMENTA V8
 
 Beta de escritorio para Windows que delimita y sombrea pavimentos de proyectos de urbanización a partir de capas normalizadas de un DXF/DWG.
 
-**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V7_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
+**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V8_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
 
 **Corregido en V3:** un contorno global abierto ya no bloquea la asignación de una isleta u otro recinto cerrado. Solo se marcan los extremos abiertos con círculos rojos. La capa de aparcamiento predeterminada es `APARCAM_LIN` (se sigue aceptando `APARCAMIENTO_LIN` para compatibilidad).
 
-La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V7.dxf** para comprobar la asignación sin cerrar todo el límite.
+La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V8.dxf** para comprobar la asignación sin cerrar todo el límite.
 
 **V4:** todos los HATCH exportados tienen color **Por capa (BYLAYER)**, tanto sólidos como con patrón. Mantienen los colores de las capas PAV_SOMB_*; cambiar el color de una capa en AutoCAD actualiza sus sombreados.
 
@@ -39,7 +39,7 @@ En la glorieta sintética incluida, desde el centro: **ISLETA → anillo ACERA �
 
 **Guardar proyecto** conserva asignaciones, ajustes y cierres en `.pavimenta.json`. Mantener el CAD junto al proyecto en su ubicación relativa. Si cambia su contenido, se impide aplicar asignaciones antiguas a geometrías nuevas; debe recalcularse abriéndolo como CAD nuevo. Al añadir cierres, solo se recuperan asignaciones cuya geometría no cambió.
 
-## Bordillos, extremos y nombres (V7)
+## Bordillos, extremos y nombres (V8)
 
 Después de revisar los pavimentos, abre la pestaña **Bordillos** y pulsa **Generar / actualizar bordillos**. La propuesta utiliza la función interna de los recintos, no el nombre de su acabado ni toda una capa indiscriminadamente.
 
@@ -47,13 +47,16 @@ Después de revisar los pavimentos, abre la pestaña **Bordillos** y pulsa **Gen
 | --- | --- |
 | Acera–calzada | III |
 | Acera–aparcamiento | III |
+| Mediana–calzada | III |
+| Carril bici–acera | VI |
 | Calzada–aparcamiento | IV |
 | CONTORNO en contacto con acera (trasdós) | IV |
 | Perímetro de isleta circular (revisar como glorieta) | VI |
 
 Las divisiones interiores de parcelas en CONTORNO_LIN, sin contacto con una acera, no generan bordillo. Una isleta circular es solo una candidata a glorieta; la propuesta necesita revisión. No se asignan automáticamente tipos II ni IX-A/B/C, ni se convierten los pasos elevados en pasos rebajados.
 
-- Selecciona un bordillo en el plano o en la tabla. El tramo se resalta. **Aplicar tipo** cambia y confirma su tipo; **Sin bordillo** lo descarta. La casilla **Quitados** permite verlo y recuperarlo con **Aplicar tipo**.
+- Selecciona un bordillo en el plano o en la tabla. El tramo se resalta. **Aplicar tipo** cambia y confirma su tipo; **Quitar seleccionado** lo descarta y lo marca tachado en la tabla. La casilla **Quitados** permite verlo y recuperarlo con **Aplicar tipo**.
+- **Quitar bordillo · clic en dibujo** activa una herramienta persistente: el botón queda marcado y el tramo bajo el cursor se resalta en rojo antes de pulsar. Cada clic quita únicamente el tramo resaltado; no hace falta seleccionarlo y volver al panel. La tolerancia de selección es de 14 píxeles, independiente del zoom. El bordillo desaparece (salvo que actives **Quitados**, que lo muestra gris y punteado). La línea del CAD de origen se conserva; el tramo quitado no se exporta ni vuelve al regenerar. **Ctrl+Z** o **Deshacer edición de bordillos** recupera el último cambio; **Esc** sale de la herramienta y **Supr** quita el bordillo seleccionado. Un clic en vacío no modifica la selección anterior.
 - **Dividir tramo en el dibujo** corta en el punto pulsado, conservando el trazado curvo discretizado. Después puedes eliminar o reasignar solo una parte.
 - **Añadir desde línea existente** incorpora la geometría de una línea de origen con el tipo elegido; **Añadir tramo · dos puntos** permite trazar una recta con ajuste a extremos/líneas. **Deshacer edición de bordillos** revierte la última operación de bordillos.
 - Confirma individualmente o con **Confirmar todos los bordillos…**. Al exportar se incluyen únicamente los activos confirmados, en `BORDILLO_II`, `BORDILLO_III`, `BORDILLO_IV`, `BORDILLO_VI`, `BORDILLO_IX-A`, `BORDILLO_IX-B` y `BORDILLO_IX-C`, según los tipos usados, con color Por capa. El informe `*_bordillos.csv` recoge longitudes en metros y estado de todos los tramos.
@@ -122,7 +125,7 @@ GitHub Actions ejecuta las pruebas y genera el paquete en cada cambio de `main`.
 
 ## Versiones V1, V2, V3…
 
-La fuente de versión es el archivo `VERSION`. Para una nueva entrega: incrementar a `V7`, actualizar la documentación y las notas de versión; enviar a `main`. El flujo crea el tag y la Release con ese nombre. Una versión ya publicada en otro commit no se reemplaza: debe incrementarse. Una reejecución del mismo commit permite volver a subir su paquete.
+La fuente de versión es el archivo `VERSION`. Para una nueva entrega: incrementar al siguiente número libre (`V9`, `V10`…), actualizar la documentación y las notas de versión; enviar a `main`. El flujo crea el tag y la Release con ese nombre. Una versión ya publicada en otro commit no se reemplaza: debe incrementarse. Una reejecución del mismo commit permite volver a subir su paquete.
 
 Para analizar un fallo: indicar la versión, qué zonas deberían quedar sombreadas y facilitar un DXF recortado con las capas afectadas. El registro local está en `.pavimenta/pavimenta.log`, dentro de la carpeta de usuario.
 

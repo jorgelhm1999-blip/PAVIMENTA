@@ -143,3 +143,28 @@ def test_snap_prioritizes_endpoint_even_when_other_segment_is_closer():
     assert index.target(.002, .001, .01) == ((0., 0.), 'Extremo')
     assert index.target(4, .0005, .01)[1] == 'Sobre línea'
     assert index.target(4, 1, .01) == ((4, 1), None)
+
+
+@pytest.mark.parametrize('left,right,kind', [
+    ('MEDIANA', 'CALZADA', 'III'), ('CALZADA', 'MEDIANA', 'III'),
+    ('CARRIL BICI', 'ACERA', 'VI'), ('ACERA', 'CARRIL BICI', 'VI'),
+])
+def test_additional_curb_rules_ignore_display_names_and_export_by_type(tmp_path, left, right, kind):
+    faces = [Face(1, box(0, 0, 4, 10), left, True), Face(2, box(4, 0, 8, 10), right, True)]
+    settings = Settings(pavement_names={'MEDIANA': 'Adoquín color crema', 'ACERA': 'Loseta hidráulica'})
+    a = Analysis(faces, box(0, 0, 8, 10), [], [], [], {}, settings)
+    generate(a)
+    assert len(a.curbs) == 1
+    curb = a.curbs[0]
+    assert curb.kind == kind
+    assert curb.geometry.length == pytest.approx(10)
+    assert curb.geometry.equals(LineString([(4, 0), (4, 10)]))
+    assert not curb.confirmed
+    curb.confirmed = True
+    output = tmp_path/'new_rules.dxf'
+    export_hatches(a, output)
+    doc = ezdxf.readfile(output)
+    exported = [e for e in doc.modelspace() if e.dxf.layer.startswith('BORDILLO_')]
+    assert len(exported) == 1
+    assert exported[0].dxf.layer == 'BORDILLO_'+kind
+    assert not doc.audit().has_errors
