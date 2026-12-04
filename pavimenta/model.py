@@ -33,6 +33,7 @@ class Settings:
     min_area: float = 0.01
     meters_per_unit: float = 1.0
     layer_map: dict = field(default_factory=lambda: dict(DEFAULT_LAYERS))
+    pavement_names: dict = field(default_factory=dict)
 
     def __post_init__(self):
         self.layer_map = {normalize_layer(k): v for k, v in self.layer_map.items()}
@@ -42,6 +43,17 @@ class Settings:
             raise ValueError("Las tolerancias y el área mínima deben ser positivas (cierre admite 0).")
         if self.meters_per_unit <= 0:
             raise ValueError("El factor de unidades debe ser mayor que cero.")
+        names = []
+        for key in CATEGORIES:
+            name = self.pavement_names.get(key, CATEGORIES[key][0])
+            if not isinstance(name, str) or not name.strip() or len(name) > 100:
+                raise ValueError("Los nombres de pavimento deben tener entre 1 y 100 caracteres.")
+            names.append(name.strip().casefold())
+        if len(set(names)) != len(names):
+            raise ValueError("Cada pavimento debe tener un nombre distinto.")
+
+    def pavement_name(self, category):
+        return self.pavement_names.get(category, CATEGORIES[category][0]).strip()
 
 
 @dataclass
@@ -81,6 +93,8 @@ class Analysis:
     settings: Settings
     contour_complete: bool = True
     issue_points: list = field(default_factory=list)
+    curbs: list = field(default_factory=list)
+    curbs_signature: str = ""
 
     def area(self, face):
         return face.geometry.area * self.settings.meters_per_unit ** 2

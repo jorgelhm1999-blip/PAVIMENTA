@@ -135,3 +135,110 @@ def test_zero_faces_manual_closure_reanalysis_then_assignment(tmp_path):
     window.dirty=False
     window.close()
     app.processEvents()
+
+
+def test_curb_select_split_remove_undo_and_save_roundtrip(tmp_path):
+    from shapely.geometry import Point
+    from pavimenta.curbs import generate
+    from pavimenta.project import save_project, read_project, restore_faces
+    app = QApplication.instance() or QApplication([])
+    source = tmp_path/'curbs.dxf'
+    create_demo(source)
+    window = MainWindow()
+    window.source = source
+    window.drawing = load_drawing(source, window.settings)
+    window.analysis = analyze(window.drawing, window.settings)
+    generate(window.analysis)
+    window.refresh(fit=True)
+    window.show()
+    app.processEvents()
+    assert window.curb_table.rowCount() == len(window.analysis.curbs) > 0
+    window.mode.setCurrentIndex(window.mode.findData('CURB_INSPECT'))
+    target = window.analysis.curbs[0].geometry.interpolate(.37, normalized=True)
+    window.canvas_click(target.x, target.y)
+    assert window.selected_curb == 0
+    window.curb_kind.setCurrentIndex(window.curb_kind.findData('IX-C'))
+    window.assign_curb()
+    assert window.analysis.curbs[0].kind == 'IX-C'
+    window.remove_curb()
+    assert not window.analysis.curbs[0].enabled
+    window.undo_curb()
+    assert window.analysis.curbs[0].enabled
+    window.mode.setCurrentIndex(window.mode.findData('CURB_SPLIT'))
+    before = len(window.analysis.curbs)
+    window.canvas_click(target.x, target.y)
+    assert len(window.analysis.curbs) == before+1
+    assert window.analysis.curbs[0].kind == window.analysis.curbs[1].kind == 'IX-C'
+    window.remove_curb()
+    assert not window.analysis.curbs[0].enabled
+    window.write_curb_csv(tmp_path/'curbs.csv')
+    assert 'BORDILLO_IX-C' in (tmp_path/'curbs.csv').read_text(encoding='utf-8-sig')
+    project = tmp_path/'curbs.pavimenta.json'
+    save_project(project, source, window.analysis, window.extras)
+    src, settings, extras, saved = read_project(project)
+    restored = analyze(load_drawing(src, settings), settings, extras)
+    restore_faces(restored, saved)
+    assert len(restored.curbs) == before+1
+    assert not restored.curbs[0].enabled
+    window.dirty = False
+    window.close()
+    app.processEvents()
+
+
+def test_hover_highlights_same_endpoint_that_click_captures(tmp_path):
+    from PySide6.QtCore import QPointF
+    app = QApplication.instance() or QApplication([])
+    source = tmp_path/'snap.dxf'
+    open_limit_dxf(source, closed_islet=False)
+    window = MainWindow()
+    window.show()
+    window.load(source)
+    wait_for_worker(window, app)
+    window.mode.setCurrentIndex(window.mode.findData('CONTORNO'))
+    target = QPointF(0-window.canvas.origin[0], window.canvas.origin[1]-100)
+    screen = window.canvas.mapFromScene(target)
+    from PySide6.QtCore import QPoint
+    position = screen+QPoint(4, 3)
+    QTest.mouseMove(window.canvas.viewport(), position)
+    app.processEvents()
+    assert window.canvas.snap_marker is not None
+    assert window.canvas.snap_marker.pos() == target
+    QTest.mouseClick(window.canvas.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, position)
+    assert window.closure_start == (0., 100.)
+    QTest.mouseMove(window.canvas.viewport(), position+QPoint(30, 30))
+    app.processEvents()
+    assert window.canvas.closure_preview is not None
+    window.mode.setCurrentIndex(window.mode.findData('INSPECT'))
+    assert window.canvas.snap_marker is None
+    assert window.canvas.closure_preview is None
+    window.dirty = False
+    window.close()
+    app.processEvents()
+
+
+def test_pavement_names_dialog_preserves_ai_roles(tmp_path):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QLineEdit, QDialogButtonBox
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    source = tmp_path/'names.dxf'
+    create_demo(source)
+    window.source = source
+    window.drawing = load_drawing(source, window.settings)
+    window.analysis = analyze(window.drawing, window.settings)
+    window.refresh(fit=True)
+    roles = [f.material for f in window.analysis.faces]
+    def fill():
+        dialog = app.activeModalWidget()
+        field = next(e for e in dialog.findChildren(QLineEdit) if e.text() == 'Acera')
+        field.setText('Loseta hidráulica')
+        dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Ok).click()
+    QTimer.singleShot(0, fill)
+    window.edit_pavement_names()
+    assert window.settings.pavement_name('ACERA') == 'Loseta hidráulica'
+    assert [f.material for f in window.analysis.faces] == roles
+    assert 'Loseta hidráulica' in [window.table.item(i, 1).text() for i in range(window.table.rowCount())]
+    assert 'Loseta hidráulica' in window.mode.itemText(window.mode.findData('ACERA'))
+    window.dirty = False
+    window.close()
+    app.processEvents()

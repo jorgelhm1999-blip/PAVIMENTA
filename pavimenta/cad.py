@@ -3,6 +3,8 @@ from pathlib import Path
 import os
 import tempfile
 import math
+import re
+import unicodedata
 
 import ezdxf
 from ezdxf.math import Vec3
@@ -10,6 +12,21 @@ from shapely.geometry import LineString
 
 from .model import Drawing, SourceLine, normalize_layer, CATEGORIES
 from . import __version__
+from .curbs import CURB_TYPES, current
+
+
+def pavement_layer_names(settings):
+    result, used = {}, set()
+    for key in CATEGORIES:
+        text = unicodedata.normalize("NFKD", settings.pavement_name(key)).encode("ascii", "ignore").decode()
+        suffix = re.sub(r"[^A-Z0-9_-]+", "_", text.upper()).strip("_") or key.replace(" ", "_")
+        if suffix in used:
+            suffix += "_" + key.replace(" ", "_")
+        while suffix in used:
+            suffix += "_"
+        used.add(suffix)
+        result[key] = suffix
+    return result
 
 
 def flatten_entity(entity, distance):
@@ -150,7 +167,7 @@ def load_drawing(path, settings, oda_path=""):
     return Drawing(Path(path).resolve(), lines, list(dict.fromkeys(warnings)), layers, units)
 
 
-def export_hatches(analysis, destination, source=None, oda_path="", include_unreviewed=False, pattern="SOLID", scale=1.0, angle=45.0):
+def export_hatches(analysis, destination, source=None, oda_path="", include_unreviewed=False, pattern="SOLID", scale=1.0, angle=45.0, include_curbs=True):
     """Overlay by default: safe to insert at 0,0,0 in the untouched Civil 3D file."""
     destination = Path(destination).resolve()
     if destination.suffix.lower() not in {".dxf", ".dwg"}:
@@ -159,7 +176,10 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
         raise ValueError("Elige otro nombre: el archivo de origen se conserva.")
     selected = [f for f in analysis.faces if f.material not in {"SIN ASIGNAR", "EXCLUIR"}
                 and (f.confirmed or include_unreviewed)]
-    if not selected:
+    selected_curbs = [c for c in analysis.curbs if c.enabled and c.confirmed] if include_curbs else []
+    if selected_curbs and not current(analysis):
+        raise ValueError("Los pavimentos han cambiado. Actualiza los bordillos y revísalos antes de exportar.")
+    if not selected and not selected_curbs:
         raise ValueError("No hay recintos confirmados para exportar. Asigna o confirma los pavimentos en la vista previa.")
     doc = ezdxf.new("R2018")
     # Overlay retains original drawing units/coordinates; no rescaling of geometry.
@@ -168,15 +188,16 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
     doc.header["$MEASUREMENT"] = 1
     doc.appids.add("PAVIMENTA")
     msp = doc.modelspace()
+    suffixes = pavement_layer_names(analysis.settings)
     for material, (_, color) in CATEGORIES.items():
         if material in {"SIN ASIGNAR", "EXCLUIR"}:
             continue
         rgb = tuple(int(color[i:i+2], 16) for i in (1, 3, 5))
         for prefix in ("PAV_SOMB_", "PAV_LIM_"):
-            layer = doc.layers.new(prefix + material.replace(" ", "_"))
+            layer = doc.layers.new(prefix + suffixes[material])
             layer.rgb = rgb
     for face in selected:
-        suffix = face.material.replace(" ", "_")
+        suffix = suffixes[face.material]
         # add_hatch's color argument overrides dxfattribs["color"]. Its default
         # is ACI 7 (white/black), so BYLAYER must be passed explicitly here.
         hatch = msp.add_hatch(color=256, dxfattribs={"layer": "PAV_SOMB_" + suffix, "hatch_style": 0})
@@ -189,6 +210,17 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
         hatch.set_xdata("PAVIMENTA", [(1000, __version__), (1070, face.id), (1000, face.material), (1040, analysis.area(face))])
         for ring in rings:
             msp.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={"layer": "PAV_LIM_" + suffix, "color": 256})
+    for kind, color in CURB_TYPES.items():
+        if any(c.kind == kind for c in selected_curbs):
+            layer = doc.layers.new("BORDILLO_" + kind)
+            layer.rgb = tuple(int(color[i:i+2], 16) for i in (1, 3, 5))
+    for curb in selected_curbs:
+        coords = list(curb.geometry.coords)
+        closed = coords[0] == coords[-1]
+        entity = msp.add_lwpolyline(coords[:-1] if closed else coords, close=closed,
+                                    dxfattribs={"layer": "BORDILLO_" + curb.kind, "color": 256})
+        entity.set_xdata("PAVIMENTA", [(1000, __version__), (1000, "BORDILLO"),
+                                      (1000, curb.kind), (1040, curb.geometry.length * analysis.settings.meters_per_unit)])
     if destination.suffix.lower() == ".dwg":
         from ezdxf.addons import odafc
         configure_oda(oda_path)

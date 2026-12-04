@@ -1,12 +1,12 @@
-# PAVIMENTA V6
+# PAVIMENTA V7
 
 Beta de escritorio para Windows que delimita y sombrea pavimentos de proyectos de urbanización a partir de capas normalizadas de un DXF/DWG.
 
-**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V6_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
+**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V7_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
 
 **Corregido en V3:** un contorno global abierto ya no bloquea la asignación de una isleta u otro recinto cerrado. Solo se marcan los extremos abiertos con círculos rojos. La capa de aparcamiento predeterminada es `APARCAM_LIN` (se sigue aceptando `APARCAMIENTO_LIN` para compatibilidad).
 
-La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V6.dxf** para comprobar la asignación sin cerrar todo el límite.
+La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V7.dxf** para comprobar la asignación sin cerrar todo el límite.
 
 **V4:** todos los HATCH exportados tienen color **Por capa (BYLAYER)**, tanto sólidos como con patrón. Mantienen los colores de las capas PAV_SOMB_*; cambiar el color de una capa en AutoCAD actualiza sus sombreados.
 
@@ -39,6 +39,30 @@ En la glorieta sintética incluida, desde el centro: **ISLETA → anillo ACERA �
 
 **Guardar proyecto** conserva asignaciones, ajustes y cierres en `.pavimenta.json`. Mantener el CAD junto al proyecto en su ubicación relativa. Si cambia su contenido, se impide aplicar asignaciones antiguas a geometrías nuevas; debe recalcularse abriéndolo como CAD nuevo. Al añadir cierres, solo se recuperan asignaciones cuya geometría no cambió.
 
+## Bordillos, extremos y nombres (V7)
+
+Después de revisar los pavimentos, abre la pestaña **Bordillos** y pulsa **Generar / actualizar bordillos**. La propuesta utiliza la función interna de los recintos, no el nombre de su acabado ni toda una capa indiscriminadamente.
+
+| Encuentro | Propuesta |
+| --- | --- |
+| Acera–calzada | III |
+| Acera–aparcamiento | III |
+| Calzada–aparcamiento | IV |
+| CONTORNO en contacto con acera (trasdós) | IV |
+| Perímetro de isleta circular (revisar como glorieta) | VI |
+
+Las divisiones interiores de parcelas en CONTORNO_LIN, sin contacto con una acera, no generan bordillo. Una isleta circular es solo una candidata a glorieta; la propuesta necesita revisión. No se asignan automáticamente tipos II ni IX-A/B/C, ni se convierten los pasos elevados en pasos rebajados.
+
+- Selecciona un bordillo en el plano o en la tabla. El tramo se resalta. **Aplicar tipo** cambia y confirma su tipo; **Sin bordillo** lo descarta. La casilla **Quitados** permite verlo y recuperarlo con **Aplicar tipo**.
+- **Dividir tramo en el dibujo** corta en el punto pulsado, conservando el trazado curvo discretizado. Después puedes eliminar o reasignar solo una parte.
+- **Añadir desde línea existente** incorpora la geometría de una línea de origen con el tipo elegido; **Añadir tramo · dos puntos** permite trazar una recta con ajuste a extremos/líneas. **Deshacer edición de bordillos** revierte la última operación de bordillos.
+- Confirma individualmente o con **Confirmar todos los bordillos…**. Al exportar se incluyen únicamente los activos confirmados, en `BORDILLO_II`, `BORDILLO_III`, `BORDILLO_IV`, `BORDILLO_VI`, `BORDILLO_IX-A`, `BORDILLO_IX-B` y `BORDILLO_IX-C`, según los tipos usados, con color Por capa. El informe `*_bordillos.csv` recoge longitudes en metros y estado de todos los tramos.
+- La regeneración conserva las decisiones manuales, incluso supresiones y divisiones. Si cambias los pavimentos o los cierres, actualiza los bordillos y revisa también las decisiones manuales conservadas antes de exportar. Puedes desmarcar **Incluir bordillos confirmados** para exportar solo pavimentos.
+- Los cierres y el trazado de dos puntos muestran un marcador verde de extremo (azul para proyección sobre línea), con un radio de captura de 10 píxeles independiente del zoom. Se priorizan extremos incluso si otra línea pasa más cerca. Un segmento provisional muestra el cierre antes del segundo clic.
+- **Nombres de pavimentos…** cambia los nombres de los acabados sin alterar sus funciones internas: `ACERA → Loseta hidráulica`, `MEDIANA → Adoquín color crema`. La IA y los bordillos siguen utilizando ACERA/MEDIANA. El nombre aparece en la tabla, herramientas, CSV y capas de salida. Las capas sustituyen acentos y caracteres CAD no válidos; las posibles colisiones de nombres se distinguen automáticamente.
+
+**Guardar proyecto** conserva también los nombres, tipos, confirmaciones, supresiones y divisiones de bordillos. Los proyectos V1–V6 continúan siendo compatibles.
+
 ## IA opcional en V5 · EXE + clave propia de Gemini
 
 1. Pulsa **Configurar IA…**, introduce tu clave de [Google AI Studio](https://aistudio.google.com/apikey) y elige un modelo con visión y salida JSON. **Comprobar clave y consultar modelos** recupera los disponibles para tu cuenta; el identificador también es editable. Modelo inicial: `gemini-4-hydrogen`, según la documentación consultada para esta entrega. Si tu cuenta no dispone de él, consulta los modelos y selecciona otro compatible.
@@ -62,7 +86,7 @@ Referencias de implementación: [GenerateContent REST](https://ai.google.dev/api
 
 DXF funciona sin conversor. Para DWG se necesita [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter) instalado por el usuario; se detecta en `Program Files/ODA` o se selecciona su ejecutable desde Ajustes. No se distribuye ODA ni se necesita una clave API.
 
-Se trabaja sobre líneas, arcos, círculos, elipses, splines y polilíneas del espacio modelo, incluidos bloques insertados. Las XREF no vinculadas se avisan y deben incorporarse/exportarse; los objetos proxy de Civil 3D no se interpretan. La salida contiene solamente los sombreados y límites, para incorporarlos al original conservando sus objetos y estilos.
+Se trabaja sobre líneas, arcos, círculos, elipses, splines y polilíneas del espacio modelo, incluidos bloques insertados. Las XREF no vinculadas se avisan y deben incorporarse/exportarse; los objetos proxy de Civil 3D no se interpretan. La salida contiene los sombreados, límites y bordillos confirmados, para incorporarlos al original conservando sus objetos y estilos.
 
 ## Limitaciones que conviene probar en esta beta
 

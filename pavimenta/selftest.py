@@ -27,9 +27,33 @@ def run(marker):
         assert any(f.material == "CALZADA" and len(f.geometry.interiors) == 3 for f in analysis.faces)
         for face in analysis.faces:
             face.confirmed = True
+        from .curbs import generate, split, current
+        from shapely import union_all
+        generate(analysis)
+        assert analysis.curbs and any(c.kind == "VI" for c in analysis.curbs)
+        assert abs(sum(c.geometry.length for c in analysis.curbs) - union_all([c.geometry for c in analysis.curbs]).length) < 1e-5
+        selected = analysis.curbs[0]
+        pieces = split(selected, selected.geometry.interpolate(.4, normalized=True))
+        pieces[0].enabled = False
+        analysis.curbs[0:1] = pieces
+        generate(analysis)
+        assert any(not c.enabled for c in analysis.curbs)
+        for curb in analysis.curbs:
+            curb.confirmed = True
+        analysis.settings.pavement_names["ACERA"] = "Loseta hidráulica"
         assert export_hatches(analysis, output, source) == 10
         exported = ezdxf.readfile(output)
         assert not exported.audit().has_errors
+        assert "PAV_SOMB_LOSETA_HIDRAULICA" in exported.layers
+        assert any(e.dxf.layer.startswith("BORDILLO_") for e in exported.modelspace())
+        from .project import save_project, read_project, restore_faces
+        saved_path = Path(folder)/"curbs.pavimenta.json"
+        save_project(saved_path, source, analysis, [])
+        src, saved_settings, extras, saved = read_project(saved_path)
+        recovered = analyze(load_drawing(src, saved_settings), saved_settings, extras)
+        restore_faces(recovered, saved)
+        assert current(recovered) and len(recovered.curbs) == len(analysis.curbs)
+        assert any(not c.enabled for c in recovered.curbs)
         assert all(entity.dxf.color == 256 and not entity.dxf.hasattr("true_color")
                    for entity in exported.modelspace().query("HATCH LWPOLYLINE"))
         window = MainWindow()
@@ -88,4 +112,5 @@ def run(marker):
         window.close()
     Path(marker).write_text(json.dumps({"ok": True, "version": __version__, "faces": 10, "hatches": 10,
                                       "open_contour_islet_assignment": True, "hatches_bylayer": True,
+                                      "curbs_review_export_project":True,"custom_pavement_names":True,
                                       "ai_offline_contract":True,"live_api_tested":False}), encoding="utf-8")

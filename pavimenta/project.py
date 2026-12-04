@@ -10,6 +10,13 @@ from shapely import normalize
 from shapely.geometry import LineString
 
 from .model import Settings, SourceLine, CATEGORIES
+from .curbs import Curb, CURB_TYPES
+
+
+class SavedFaces(list):
+    """List-compatible face assignments plus optional curb review metadata."""
+    curbs = ()
+    curbs_signature = ""
 
 
 def file_hash(path):
@@ -34,6 +41,10 @@ def save_project(destination, source, analysis, extra_lines):
         "source_sha256": file_hash(source), "settings": asdict(analysis.settings),
         "closures": [{"coordinates": list(l.geometry.coords), "category": l.category} for l in extra_lines],
         "faces": [{"key": face_key(f), "material": f.material, "confirmed": f.confirmed, "reason":f.reason} for f in analysis.faces],
+        "curbs": [{"coordinates": list(c.geometry.coords), "kind": c.kind,
+                   "confirmed": c.confirmed, "enabled": c.enabled,
+                   "manual": c.manual, "reason": c.reason} for c in analysis.curbs],
+        "curbs_signature": analysis.curbs_signature,
     }
     fd, temp = tempfile.mkstemp(dir=destination.parent, suffix=".json")
     try:
@@ -61,7 +72,18 @@ def read_project(path):
         if row["category"] not in {"CIERRE", "CONTORNO"}:
             raise ValueError("Tipo de cierre de proyecto no válido.")
         closures.append(SourceLine(LineString(row["coordinates"]), row["category"], "CIERRE_MANUAL"))
-    return source, settings, closures, payload["faces"]
+    saved = SavedFaces(payload["faces"])
+    saved.curbs = []
+    for row in payload.get("curbs", []):
+        if row["kind"] not in CURB_TYPES:
+            raise ValueError("Tipo de bordillo de proyecto no válido.")
+        geometry = LineString(row["coordinates"])
+        if geometry.is_empty or geometry.length <= 1e-10:
+            raise ValueError("Bordillo de proyecto sin longitud.")
+        saved.curbs.append(Curb(geometry, row["kind"], bool(row["confirmed"]),
+                                bool(row["enabled"]), bool(row["manual"]), str(row.get("reason", ""))[:500]))
+    saved.curbs_signature = payload.get("curbs_signature", "")
+    return source, settings, closures, saved
 
 
 def restore_faces(analysis, saved):
@@ -76,4 +98,7 @@ def restore_faces(analysis, saved):
             elif isinstance(row.get("reason"),str):
                 face.reason = row["reason"][:500]
             restored += 1
+    if isinstance(saved, SavedFaces):
+        analysis.curbs = list(saved.curbs)
+        analysis.curbs_signature = saved.curbs_signature
     return restored
