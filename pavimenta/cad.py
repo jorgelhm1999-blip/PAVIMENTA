@@ -95,12 +95,12 @@ def read_document(path, oda_path=""):
     return ezdxf.readfile(path)
 
 
-def load_drawing(path, settings, oda_path=""):
+def load_drawing(path, settings, oda_path="", document=None):
     settings.validate()
-    doc = read_document(path, oda_path)
+    doc = document if document is not None else read_document(path, oda_path)
     lines, warnings, ignored = [], [], Counter()
     layers = [layer.dxf.name for layer in doc.layers]
-    layer_map = {normalize_layer(k): v for k, v in settings.layer_map.items()}
+    layer_map = {settings.layer_key(k): v for k, v in settings.layer_map.items()}
     visited = 0
     nonplanar = False
 
@@ -128,7 +128,7 @@ def load_drawing(path, settings, oda_path=""):
                 for child in insert.virtual_entities(skipped_entity_callback=skipped):
                     visit(child, layer, depth+1)
             return
-        category = layer_map.get(normalize_layer(layer))
+        category = layer_map.get(settings.layer_key(layer))
         if category is None:
             return
         if kind not in {"LINE", "LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "ELLIPSE", "SPLINE"}:

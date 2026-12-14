@@ -1,4 +1,4 @@
-PAVIMENTA V8 · BETA PARA WINDOWS 10/11, 64 BITS
+PAVIMENTA V9 · BETA PARA WINDOWS 10/11, 64 BITS
 
 1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
    No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
@@ -65,7 +65,7 @@ Se pueden cambiar los nombres desde Ajustes. Se ignoran mayúsculas,
 espacios sobrantes y prefijos de referencia externa «XREF|» en los nombres.
 
 COMPROBACIÓN RÁPIDA DE V3
-Abre Ejemplos/Glorieta_contorno_abierto_V8.dxf. Aunque el límite esté
+Abre Ejemplos/Glorieta_contorno_abierto_V9.dxf. Aunque el límite esté
 abierto, elige «Asignar · Isleta» y pulsa en el círculo central: se sombrea.
 APARCAMIENTO_LIN sigue funcionando como alias de APARCAM_LIN.
 Con contorno abierto, la exportación avisa de que el límite global no se
@@ -148,3 +148,5 @@ NOVEDADES V8: NUEVOS ENCUENTROS Y BORRADO DIRECTO
   y deja de exportarse. La supresión se conserva al guardar y regenerar.
 - Para aplicar los nuevos encuentros a un proyecto guardado, pulsa
   Generar / actualizar bordillos. Se respetan las correcciones manuales.
+
+Al abrir un CAD, selecciona las capas reales y asigna una función a cada una. Varias capas pueden compartir función. Ignorar excluye la capa del análisis. La selección se guarda en el proyecto.

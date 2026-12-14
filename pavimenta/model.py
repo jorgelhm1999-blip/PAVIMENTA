@@ -35,8 +35,13 @@ class Settings:
     layer_map: dict = field(default_factory=lambda: dict(DEFAULT_LAYERS))
     pavement_names: dict = field(default_factory=dict)
 
+    exact_layers: bool = False
+
+    def layer_key(self, name):
+        return name.upper() if self.exact_layers else normalize_layer(name)
+
     def __post_init__(self):
-        self.layer_map = {normalize_layer(k): v for k, v in self.layer_map.items()}
+        self.layer_map = {self.layer_key(k): v for k, v in self.layer_map.items()}
 
     def validate(self):
         if self.tolerance < 0 or self.curve_error <= 0 or self.min_area < 0:

@@ -350,3 +350,29 @@ def test_manual_curb_can_be_erased_saved_and_regenerated_without_returning(tmp_p
     window.dirty = False
     window.close()
     app.processEvents()
+
+
+def test_layer_picker_with_nonstandard_names(tmp_path):
+    from pavimenta.ui import LayerDialog
+    from pavimenta.project import save_project, read_project
+    app = QApplication.instance() or QApplication([])
+    doc = ezdxf.new()
+    for name in ['ACERA_LIN', 'Borde nuevo', 'Marcas', 'Limite']:
+        doc.layers.new(name)
+        doc.modelspace().add_line((0,0), (1,1), dxfattribs={'layer':name})
+    source = tmp_path/'capas.dxf'
+    doc.saveas(source)
+    picker = LayerDialog([layer.dxf.name for layer in doc.layers], Settings(), None)
+    assert picker.mapping() == {'ACERA_LIN':'ACERA'}
+    for i in range(picker.table.rowCount()):
+        name = picker.table.item(i, 0).text()
+        if name in ('Borde nuevo','Limite'):
+            combo = picker.table.cellWidget(i, 1)
+            combo.setCurrentIndex(combo.findData('ACERA' if name == 'Borde nuevo' else 'CONTORNO'))
+    settings = Settings(layer_map=picker.mapping(), exact_layers=True)
+    drawing = load_drawing(source, settings)
+    assert {l.layer for l in drawing.lines} == {'ACERA_LIN', 'Borde nuevo', 'Limite'}
+    project = tmp_path/'capas.json'
+    save_project(project, source, analyze(drawing, settings), [])
+    loaded = read_project(project)[1]
+    assert loaded.exact_layers and loaded.layer_map == settings.layer_map

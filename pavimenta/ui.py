@@ -23,7 +23,7 @@ from shapely import union_all, STRtree
 
 from . import __version__
 from .model import Settings, CATEGORIES, SourceLine, DEFAULT_LAYERS, normalize_layer
-from .cad import load_drawing, export_hatches
+from .cad import read_document, load_drawing, export_hatches
 from .geometry import analyze, propose, line_parts
 from .demo import create_demo
 from .project import save_project, read_project, restore_faces, face_key
@@ -324,6 +324,44 @@ class Canvas(QGraphicsView):
         self.fitInView(self.sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
 
+class LayerDialog(QDialog):
+    def __init__(self, names, settings, parent):
+        super().__init__(parent)
+        self.setWindowTitle("Seleccionar capas del dibujo")
+        self.resize(580, 540)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("Asigna una función a cada capa que quieras utilizar."))
+        self.table = QTableWidget(len(names), 2)
+        self.table.setHorizontalHeaderLabels(["Capa del CAD", "Función"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        for row, name in enumerate(sorted(names, key=str.casefold)):
+            self.table.setItem(row, 0, QTableWidgetItem(name))
+            role = QComboBox()
+            role.addItem("Ignorar", "")
+            for key in dict.fromkeys(DEFAULT_LAYERS.values()):
+                role.addItem(key.capitalize(), key)
+            default = settings.layer_map.get(settings.layer_key(name), "")
+            role.setCurrentIndex(max(0, role.findData(default)))
+            self.table.setCellWidget(row, 1, role)
+        layout.addWidget(self.table)
+        btn = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        btn.accepted.connect(self.accept)
+        btn.rejected.connect(self.reject)
+        layout.addWidget(btn)
+
+    def mapping(self):
+        return {self.table.item(i, 0).text().upper(): role
+                for i in range(self.table.rowCount())
+                if (role := self.table.cellWidget(i, 1).currentData())}
+
+    def accept(self):
+        if not self.mapping():
+            QMessageBox.information(self, "Capas del dibujo", "Selecciona al menos una capa para continuar.")
+            return
+        super().accept()
+
+
 class SettingsDialog(QDialog):
     def __init__(self, settings, oda, parent):
         super().__init__(parent)
@@ -356,7 +394,7 @@ class SettingsDialog(QDialog):
         form.addRow("Desviación máxima de curvas", self.curve)
         form.addRow("Aviso de área mínima", self.area)
         layout.addLayout(form)
-        self.table = QTableWidget(len(DEFAULT_LAYERS), 2)
+        self.table = QTableWidget(len(settings.layer_map), 2)
         self.table.setHorizontalHeaderLabels(["Capa de origen", "Función"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         rows = list(settings.layer_map.items())
@@ -390,11 +428,11 @@ class SettingsDialog(QDialog):
         for i in range(self.table.rowCount()):
             layer = self.table.item(i, 0).text().strip()
             if layer:
-                if normalize_layer(layer) in {normalize_layer(k) for k in mapping}:
+                if self.parent().settings.layer_key(layer) in {self.parent().settings.layer_key(k) for k in mapping}:
                     raise ValueError("Cada capa debe tener una única función.")
                 mapping[layer] = self.table.item(i, 1).text()
         settings = Settings(self.tol.value()/factor, self.curve.value()/factor, self.area.value(), factor, mapping,
-                            dict(self.parent().settings.pavement_names))
+                            dict(self.parent().settings.pavement_names), self.parent().settings.exact_layers)
         settings.validate()
         return settings, self.oda.text().strip()
 
@@ -668,19 +706,36 @@ class MainWindow(QMainWindow):
             return
         path, _ = QFileDialog.getOpenFileName(self, "Abrir dibujo", "", "CAD (*.dxf *.dwg)")
         if path:
-            self.load(path)
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                document = read_document(path, self.oda)
+            except Exception as exc:
+                QApplication.restoreOverrideCursor()
+                self.error(str(exc))
+                return
+            QApplication.restoreOverrideCursor()
+            defaults = deepcopy(self.settings)
+            defaults.layer_map = dict(DEFAULT_LAYERS)
+            defaults.exact_layers = False
+            dialog = LayerDialog([layer.dxf.name for layer in document.layers], defaults, self)
+            if dialog.exec():
+                defaults.exact_layers = True
+                defaults.layer_map = dialog.mapping()
+                self.load(path, settings=defaults, document=document)
 
-    def load(self, path, extras=None, saved=None, project=None):
+    def load(self, path, extras=None, saved=None, project=None, settings=None, document=None):
+        settings = settings or self.settings
         extras = [] if extras is None else extras
         def action():
-            drawing = load_drawing(path, self.settings, self.oda)
+            drawing = load_drawing(path, settings, self.oda, document=document)
             # Keep raw drawing visible on a contour error so manual closure works.
             try:
-                result = analyze(drawing, self.settings, extras)
+                result = analyze(drawing, settings, extras)
                 return drawing, result, None
             except ValueError as exc:
                 return drawing, None, str(exc)
         def done(payload):
+            self.settings = settings
             self.drawing, self.analysis, issue = payload
             self.source, self.extras, self.project = Path(path), extras, project
             self.selected, self.history, self.dirty = None, [], False
