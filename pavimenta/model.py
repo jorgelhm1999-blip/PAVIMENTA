@@ -37,6 +37,12 @@ class Settings:
 
     exact_layers: bool = False
 
+    finishes: dict = field(default_factory=dict)  # id -> [display name, base role]
+
+    def face_key(self, face):
+        entry = self.finishes.get(face.finish)
+        return face.finish if entry and entry[1] == face.material else face.material
+
     def layer_key(self, name):
         return name.upper() if self.exact_layers else normalize_layer(name)
 
@@ -54,10 +60,16 @@ class Settings:
             if not isinstance(name, str) or not name.strip() or len(name) > 100:
                 raise ValueError("Los nombres de pavimento deben tener entre 1 y 100 caracteres.")
             names.append(name.strip().casefold())
+        for key, (name, role) in self.finishes.items():
+            if key in CATEGORIES or role not in CATEGORIES or role in {"SIN ASIGNAR", "EXCLUIR"} or not name.strip() or len(name)>100:
+                raise ValueError("Nombre o función de pavimento no válido.")
+            names.append(name.strip().casefold())
         if len(set(names)) != len(names):
             raise ValueError("Cada pavimento debe tener un nombre distinto.")
 
     def pavement_name(self, category):
+        if category in self.finishes:
+            return self.finishes[category][0]
         return self.pavement_names.get(category, CATEGORIES[category][0]).strip()
 
 
@@ -76,6 +88,7 @@ class Face:
     material: str = "SIN ASIGNAR"
     confirmed: bool = False
     reason: str = "Recinto pendiente de asignación."
+    finish: str = ""
 
 
 @dataclass

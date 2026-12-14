@@ -315,5 +315,6 @@ def apply_result(analysis,result,protect_confirmed=True):
         raise AIError("La propuesta IA está incompleta. No se aplicaron cambios.")
     for face,material,reason in staged:
         face.material,face.confirmed,face.reason=material,False,reason
+        face.finish = ""
     return {"proposed":sum(material!="SIN ASIGNAR" for _,material,_ in staged),
             "uncertain":sum(material=="SIN ASIGNAR" for _,material,_ in staged),"changed":len(staged)}

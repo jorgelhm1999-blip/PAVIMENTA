@@ -1,1 +1,1 @@
-Al abrir un DXF o DWG, selecciona las capas del dibujo y asigna su función. Las capas normalizadas se preseleccionan. Las demás quedan en Ignorar hasta que se les asigne una función. Los proyectos guardan la selección.
+V10: números de los recintos sombreados en la capa PAV_NODOS_TXT y tipos de pavimento adicionales con nombre, capas propias y función para bordillos. Conserva el selector de capas y las herramientas de V8 y V9.

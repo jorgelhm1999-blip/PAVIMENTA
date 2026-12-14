@@ -17,7 +17,7 @@ from .curbs import CURB_TYPES, current
 
 def pavement_layer_names(settings):
     result, used = {}, set()
-    for key in CATEGORIES:
+    for key in [*CATEGORIES, *settings.finishes]:
         text = unicodedata.normalize("NFKD", settings.pavement_name(key)).encode("ascii", "ignore").decode()
         suffix = re.sub(r"[^A-Z0-9_-]+", "_", text.upper()).strip("_") or key.replace(" ", "_")
         if suffix in used:
@@ -189,15 +189,19 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
     doc.appids.add("PAVIMENTA")
     msp = doc.modelspace()
     suffixes = pavement_layer_names(analysis.settings)
-    for material, (_, color) in CATEGORIES.items():
+    for material in suffixes:
+        role = analysis.settings.finishes[material][1] if material in analysis.settings.finishes else material
+        color = CATEGORIES[role][1]
         if material in {"SIN ASIGNAR", "EXCLUIR"}:
             continue
         rgb = tuple(int(color[i:i+2], 16) for i in (1, 3, 5))
         for prefix in ("PAV_SOMB_", "PAV_LIM_"):
             layer = doc.layers.new(prefix + suffixes[material])
             layer.rgb = rgb
+    if selected:
+        doc.layers.new("PAV_NODOS_TXT")
     for face in selected:
-        suffix = suffixes[face.material]
+        suffix = suffixes[analysis.settings.face_key(face)]
         # add_hatch's color argument overrides dxfattribs["color"]. Its default
         # is ACI 7 (white/black), so BYLAYER must be passed explicitly here.
         hatch = msp.add_hatch(color=256, dxfattribs={"layer": "PAV_SOMB_" + suffix, "hatch_style": 0})
@@ -210,6 +214,11 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
         hatch.set_xdata("PAVIMENTA", [(1000, __version__), (1070, face.id), (1000, face.material), (1040, analysis.area(face))])
         for ring in rings:
             msp.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={"layer": "PAV_LIM_" + suffix, "color": 256})
+    from ezdxf.enums import TextEntityAlignment
+    for face in selected:
+        point = face.geometry.representative_point()
+        label = msp.add_text(str(face.id), dxfattribs={"layer": "PAV_NODOS_TXT", "height": 1.5 / analysis.settings.meters_per_unit})
+        label.set_placement((point.x, point.y), align=TextEntityAlignment.MIDDLE_CENTER)
     for kind, color in CURB_TYPES.items():
         if any(c.kind == kind for c in selected_curbs):
             layer = doc.layers.new("BORDILLO_" + kind)

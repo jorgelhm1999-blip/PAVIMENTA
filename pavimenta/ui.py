@@ -238,9 +238,11 @@ class Canvas(QGraphicsView):
             rings = [face.geometry.exterior.coords] + [r.coords for r in face.geometry.interiors]
             item = QGraphicsPathItem(self.path(rings))
             item.setData(0, face.id)
-            item.setToolTip(f"#{face.id} · {analysis.settings.pavement_name(face.material)} · {analysis.area(face):,.2f} m²\n{face.reason}")
+            item.setToolTip(f"#{face.id} · {analysis.settings.pavement_name(analysis.settings.face_key(face))} · {analysis.area(face):,.2f} m²\n{face.reason}")
             self.scene().addItem(item)
             self.items_by_id[face.id] = item
+            if not face.confirmed or face.material in {"SIN ASIGNAR", "EXCLUIR"}:
+                continue
             center = face.geometry.representative_point()
             label = self.scene().addSimpleText(str(face.id))
             label.setBrush(QColor("#ffffff"))
@@ -277,7 +279,7 @@ class Canvas(QGraphicsView):
             if not face.confirmed:
                 pen.setStyle(Qt.PenStyle.DashLine)
             item.setPen(pen)
-            item.setToolTip(f"#{face.id} · {analysis.settings.pavement_name(face.material)}\n{face.reason}")
+            item.setToolTip(f"#{face.id} · {analysis.settings.pavement_name(analysis.settings.face_key(face))}\n{face.reason}")
 
     def render_curbs(self, rows, selected=None):
         for item in self.curb_items:
@@ -432,7 +434,7 @@ class SettingsDialog(QDialog):
                     raise ValueError("Cada capa debe tener una única función.")
                 mapping[layer] = self.table.item(i, 1).text()
         settings = Settings(self.tol.value()/factor, self.curve.value()/factor, self.area.value(), factor, mapping,
-                            dict(self.parent().settings.pavement_names), self.parent().settings.exact_layers)
+                            dict(self.parent().settings.pavement_names), self.parent().settings.exact_layers, deepcopy(self.parent().settings.finishes))
         settings.validate()
         return settings, self.oda.text().strip()
 
@@ -609,6 +611,9 @@ class MainWindow(QMainWindow):
         names_btn = QPushButton("Nombres de pavimentos…")
         names_btn.clicked.connect(self.edit_pavement_names)
         side.addWidget(names_btn)
+        new_btn = QPushButton("Añadir tipo de pavimento…")
+        new_btn.clicked.connect(self.add_finish)
+        side.addWidget(new_btn)
         left.setMinimumWidth(340)
         left_scroll = QScrollArea()
         left_scroll.setWidgetResizable(True)
@@ -833,7 +838,7 @@ class MainWindow(QMainWindow):
         self.ai_status.setText("Cancelando IA · Esperando el fin de la petición actual")
 
     def apply_ai_result(self,result,protect=True):
-        previous=[(f.material,f.confirmed,f.reason) for f in self.analysis.faces]
+        previous=[(f.material,f.confirmed,f.reason,f.finish) for f in self.analysis.faces]
         stats=ai.apply_result(self.analysis,result,protect)
         self.history.append(previous)
         self.history=self.history[-100:]
@@ -877,7 +882,7 @@ class MainWindow(QMainWindow):
         self.table.setRowCount(len(self.analysis.faces) if self.analysis else 0)
         if self.analysis:
             for row, face in enumerate(self.analysis.faces):
-                for col, value in enumerate([str(face.id), self.settings.pavement_name(face.material), f"{self.analysis.area(face):.2f}", "✓" if face.confirmed else "·"]):
+                for col, value in enumerate([str(face.id), self.settings.pavement_name(self.settings.face_key(face)), f"{self.analysis.area(face):.2f}", "✓" if face.confirmed else "·"]):
                     cell = QTableWidgetItem(value)
                     if col == 1:
                         cell.setForeground(QColor(CATEGORIES[face.material][1]))
@@ -900,6 +905,13 @@ class MainWindow(QMainWindow):
         self.table.blockSignals(False)
         for key in CATEGORIES:
             self.mode.setItemText(self.mode.findData(key), "Asignar · " + self.settings.pavement_name(key))
+        for i in reversed(range(self.mode.count())):
+            data = self.mode.itemData(i)
+            if data.startswith("PAV_") and data not in self.settings.finishes:
+                self.mode.removeItem(i)
+        for key, (name, role) in self.settings.finishes.items():
+            if self.mode.findData(key) < 0:
+                self.mode.addItem("Asignar · " + name, key)
         self.refresh_curbs()
         self.visibility()
         self.update_inspector()
@@ -909,6 +921,38 @@ class MainWindow(QMainWindow):
             self.select_curb_row()
         elif self.mode.currentData() in {"CURB_INSPECT", "CURB_SPLIT", "CURB_ADD", "CURB_SOURCE"}:
             self.inspector.setText("Selecciona un bordillo en el dibujo o en la tabla. Cambia su tipo, divídelo o márcalo como «Sin bordillo».")
+
+    def add_finish(self):
+        from uuid import uuid4
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Añadir tipo de pavimento")
+        form = QFormLayout(dialog)
+        name, base = QLineEdit(), QComboBox()
+        name.setMaxLength(100)
+        for key, (label, _) in CATEGORIES.items():
+            if key not in {"SIN ASIGNAR", "EXCLUIR"}:
+                base.addItem(label, key)
+        form.addRow("Nombre del pavimento", name)
+        form.addRow("Función para bordillos e IA", base)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        form.addRow(buttons)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        if not dialog.exec():
+            return
+        key = "PAV_" + uuid4().hex
+        candidate = deepcopy(self.settings)
+        candidate.finishes[key] = [name.text().strip(), base.currentData()]
+        try:
+            candidate.validate()
+        except ValueError as exc:
+            self.error(str(exc))
+            return
+        self.settings.finishes = candidate.finishes
+        self.dirty = bool(self.analysis) or self.dirty
+        self.refresh()
+        self.mode.setCurrentIndex(self.mode.findData(key))
+        self.statusBar().showMessage("Pavimento creado. Haz clic dentro de los recintos para asignarlo.")
 
     def edit_pavement_names(self):
         dialog = QDialog(self)
@@ -1133,7 +1177,7 @@ class MainWindow(QMainWindow):
         self.mode.setCurrentIndex(self.mode.findData("CURB_INSPECT" if index == 1 else "INSPECT"))
 
     def snapshot(self):
-        self.history.append([(f.material, f.confirmed, f.reason) for f in self.analysis.faces])
+        self.history.append([(f.material, f.confirmed, f.reason, f.finish) for f in self.analysis.faces])
         self.history = self.history[-100:]
 
     def snap_point(self, x, y):
@@ -1226,19 +1270,22 @@ class MainWindow(QMainWindow):
         self.selected = face.id
         if mode == "SEED":
             self.snapshot()
+            face.finish = ""
             face.material, face.confirmed = "CALZADA", True
             face.reason = "Calzada indicada manualmente."
             propose(self.analysis, face.id-1)
             self.dirty = True
-        elif mode in CATEGORIES:
+        elif mode in CATEGORIES or mode in self.settings.finishes:
             self.snapshot()
-            face.material, face.confirmed = mode, mode != "SIN ASIGNAR"
+            face.finish = mode if mode in self.settings.finishes else ""
+            face.material = self.settings.finishes[mode][1] if face.finish else mode
+            face.confirmed = mode != "SIN ASIGNAR"
             face.reason = "Asignación manual."
             self.dirty = True
         self.refresh()
         self.table.selectRow(face.id-1)
-        if mode in CATEGORIES:
-            self.statusBar().showMessage(f"Recinto #{face.id}: {self.settings.pavement_name(face.material)} asignado. El sombreado se muestra en la vista previa.")
+        if mode in CATEGORIES or mode in self.settings.finishes:
+            self.statusBar().showMessage(f"Recinto #{face.id}: {self.settings.pavement_name(self.settings.face_key(face))} asignado. El sombreado se muestra en la vista previa.")
 
     def select_row(self):
         row = self.table.currentRow()
@@ -1250,7 +1297,7 @@ class MainWindow(QMainWindow):
     def update_inspector(self):
         if self.analysis and self.selected and self.selected <= len(self.analysis.faces):
             face = self.analysis.faces[self.selected-1]
-            self.inspector.setText(f"#{face.id} · {self.settings.pavement_name(face.material)} · {self.analysis.area(face):,.2f} m² · {'Confirmado' if face.confirmed else 'Pendiente de revisión'}\n{face.reason}")
+            self.inspector.setText(f"#{face.id} · {self.settings.pavement_name(self.settings.face_key(face))} · {self.analysis.area(face):,.2f} m² · {'Confirmado' if face.confirmed else 'Pendiente de revisión'}\n{face.reason}")
             self.canvas.recolor(self.analysis, self.selected)
 
     def confirm_one(self):
@@ -1285,7 +1332,7 @@ class MainWindow(QMainWindow):
             return
         previous = self.history.pop()
         for face, row in zip(self.analysis.faces, previous):
-            face.material, face.confirmed, face.reason = row
+            face.material, face.confirmed, face.reason, face.finish = row
         self.dirty = True
         self.refresh()
 
@@ -1298,7 +1345,7 @@ class MainWindow(QMainWindow):
     def reanalyze(self):
         if not self.drawing:
             return
-        saved = [{"key": face_key(f), "material": f.material, "confirmed": f.confirmed} for f in self.analysis.faces] if self.analysis else []
+        saved = [{"key": face_key(f), "material": f.material, "confirmed": f.confirmed, "finish": f.finish} for f in self.analysis.faces] if self.analysis else []
         old_curbs = deepcopy(self.analysis.curbs) if self.analysis else []
         old_signature = self.analysis.curbs_signature if self.analysis else ""
         def done(payload):
@@ -1433,7 +1480,7 @@ class MainWindow(QMainWindow):
             writer.writerow(["Recinto", "Pavimento", "Superficie_m2", "Confirmado", "Exportado", "Contorno_global_verificado", "Observación", "Función"])
             for face in self.analysis.faces:
                 exported = face.confirmed and face.material not in {"SIN ASIGNAR", "EXCLUIR"}
-                writer.writerow([face.id, self.settings.pavement_name(face.material), f"{self.analysis.area(face):.4f}".replace(".", ","), "Sí" if face.confirmed else "No", "Sí" if exported else "No", "Sí" if self.analysis.contour_complete else "No", face.reason, face.material])
+                writer.writerow([face.id, self.settings.pavement_name(self.settings.face_key(face)), f"{self.analysis.area(face):.4f}".replace(".", ","), "Sí" if face.confirmed else "No", "Sí" if exported else "No", "Sí" if self.analysis.contour_complete else "No", face.reason, face.material])
 
     def write_curb_csv(self, path):
         with open(path, "w", encoding="utf-8-sig", newline="") as stream:

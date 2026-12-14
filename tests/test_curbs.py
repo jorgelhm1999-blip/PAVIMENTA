@@ -168,3 +168,27 @@ def test_additional_curb_rules_ignore_display_names_and_export_by_type(tmp_path,
     assert len(exported) == 1
     assert exported[0].dxf.layer == 'BORDILLO_'+kind
     assert not doc.audit().has_errors
+
+
+def test_finish_project_and_one_text_per_exported_hatch(tmp_path):
+    a = street()
+    a.settings.finishes['PAV_test'] = ['Loseta hidráulica', 'ACERA']
+    a.faces[0].finish = 'PAV_test'
+    a.faces[1].confirmed = False
+    a.faces[2].material = 'EXCLUIR'
+    output = tmp_path/'acabados.dxf'
+    export_hatches(a, output)
+    model = ezdxf.readfile(output).modelspace()
+    assert {e.dxf.layer for e in model.query('HATCH')} == {'PAV_SOMB_LOSETA_HIDRAULICA','PAV_SOMB_ACERA'}
+    labels = list(model.query('TEXT[layer=="PAV_NODOS_TXT"]'))
+    assert sorted(e.dxf.text for e in labels) == ['1','4']
+    for e in labels:
+        assert a.faces[int(e.dxf.text)-1].geometry.contains(Point(tuple(e.dxf.align_point)[:2]))
+    saved = tmp_path/'proyecto.json'
+    save_project(saved, output, a, [])
+    _, settings, _, rows = read_project(saved)
+    restored = street()
+    restored.settings = settings
+    restore_faces(restored, rows)
+    assert settings.pavement_name(settings.face_key(restored.faces[0])) == 'Loseta hidráulica'
+    assert restored.faces[0].material == 'ACERA'

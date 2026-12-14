@@ -1,4 +1,4 @@
-PAVIMENTA V9 · BETA PARA WINDOWS 10/11, 64 BITS
+PAVIMENTA V10 · BETA PARA WINDOWS 10/11, 64 BITS
 
 1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
    No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
@@ -65,7 +65,7 @@ Se pueden cambiar los nombres desde Ajustes. Se ignoran mayúsculas,
 espacios sobrantes y prefijos de referencia externa «XREF|» en los nombres.
 
 COMPROBACIÓN RÁPIDA DE V3
-Abre Ejemplos/Glorieta_contorno_abierto_V9.dxf. Aunque el límite esté
+Abre Ejemplos/Glorieta_contorno_abierto_V10.dxf. Aunque el límite esté
 abierto, elige «Asignar · Isleta» y pulsa en el círculo central: se sombrea.
 APARCAMIENTO_LIN sigue funcionando como alias de APARCAM_LIN.
 Con contorno abierto, la exportación avisa de que el límite global no se
@@ -150,3 +150,5 @@ NOVEDADES V8: NUEVOS ENCUENTROS Y BORRADO DIRECTO
   Generar / actualizar bordillos. Se respetan las correcciones manuales.
 
 Al abrir un CAD, selecciona las capas reales y asigna una función a cada una. Varias capas pueden compartir función. Ignorar excluye la capa del análisis. La selección se guarda en el proyecto.
+
+Añadir tipo de pavimento… crea un acabado con su propia capa y una función para bordillos. Los números de los recintos sombreados se exportan como texto en PAV_NODOS_TXT.
