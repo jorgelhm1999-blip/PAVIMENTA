@@ -113,6 +113,7 @@ class Canvas(QGraphicsView):
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
         self.origin = (0, 0)
         self.pan = None
+        self.street_masks = {}
         self.items_by_id = {}
         self.issue_items = []
         self.label_items = []
@@ -199,6 +200,7 @@ class Canvas(QGraphicsView):
     def render(self, analysis, fit=True):
         self.snap_marker = self.closure_preview = None
         self.scene().clear()
+        self.street_masks.clear()
         self.items_by_id, self.issue_items, self.label_items, self.source_items = {}, [], [], []
         self.curb_items = []
         self.curb_rows = []
@@ -275,7 +277,16 @@ class Canvas(QGraphicsView):
             color.setAlpha(215 if face.confirmed else 25 if face.material == "SIN ASIGNAR" else 130)
             item.setBrush(QBrush(color))
             grouped = face.shaded and bool(face.street) and face.street == getattr(self, "active_street", "")
-            pen = QPen(QColor("#69ffd0" if face.id == selected else "#36d9ff" if grouped else "#192c40"), 3 if face.id == selected or grouped else 1)
+            mask = self.street_masks.get(face.id)
+            if grouped and mask is None:
+                mask = self.scene().addPath(item.path(), QPen(Qt.PenStyle.NoPen),
+                                            QBrush(QColor("#ffffff"), Qt.BrushStyle.BDiagPattern))
+                mask.setZValue(0.5)
+                mask.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+                self.street_masks[face.id] = mask
+            if mask is not None:
+                mask.setVisible(grouped)
+            pen = QPen(QColor("#69ffd0" if face.id == selected else "#192c40"), 3 if face.id == selected else 1)
             pen.setCosmetic(True)
             if not face.confirmed:
                 pen.setStyle(Qt.PenStyle.DashLine)
@@ -527,6 +538,7 @@ class MainWindow(QMainWindow):
             self.mode.addItem("Asignar · " + name, key)
             self.mode.setItemData(self.mode.count()-1, QColor(color), Qt.ItemDataRole.DecorationRole)
         self.mode.addItem("Asignar sombreados a calle", "STREET")
+        self.mode.addItem("Quitar sombreados de la calle activa", "STREET_REMOVE")
         self.mode.addItem("Añadir cierre · dos puntos", "CIERRE")
         self.mode.addItem("Cerrar CONTORNO · dos puntos", "CONTORNO")
         self.mode.addItem("Inspeccionar bordillo", "CURB_INSPECT")
@@ -618,10 +630,23 @@ class MainWindow(QMainWindow):
         sl.addWidget(create)
         self.street_choice = QComboBox()
         sl.addWidget(self.street_choice)
+        self.rename_street_btn = QPushButton("Cambiar nombre…")
+        self.rename_street_btn.clicked.connect(self.rename_street)
+        self.rename_street_btn.setEnabled(False)
+        sl.addWidget(self.rename_street_btn)
+        row = QHBoxLayout()
+        self.street_tools = {}
+        for label, key in [("Asignar por clic", "STREET"), ("Quitar de esta calle", "STREET_REMOVE")]:
+            button = QPushButton(label)
+            button.setCheckable(True)
+            button.clicked.connect(lambda _, k=key: self.set_street_tool(k))
+            self.street_tools[key] = button
+            row.addWidget(button)
+        sl.addLayout(row)
         self.street_summary = QLabel()
         self.street_summary.setWordWrap(True)
         sl.addWidget(self.street_summary)
-        help_msg = QLabel("Elige una calle y pulsa dentro de cada sombreado confirmado. Para corregirlo, elige otra calle o «Sin calle» y vuelve a pulsar.")
+        help_msg = QLabel("Las rayas indican qué sombreados pertenecen a la calle activa. Elige «Quitar de esta calle» y pulsa los que quieras desasignar.")
         help_msg.setWordWrap(True)
         sl.addWidget(help_msg)
         sl.addStretch()
@@ -972,17 +997,55 @@ class MainWindow(QMainWindow):
         if not name or len(name) > 100 or name.casefold() in {"sin calle", *(s.casefold() for s in self.settings.streets)}:
             self.error("Introduce un nombre distinto de entre 1 y 100 caracteres.")
             return
+        self.history.append(("create_street", name))
+        self.history = self.history[-100:]
         self.settings.streets.append(name)
         self.dirty = True
         self.street_choice.addItem(name, name)
         self.street_choice.setCurrentIndex(self.street_choice.count()-1)
         self.mode.setCurrentIndex(self.mode.findData("STREET"))
 
+    def set_street_tool(self, key):
+        self.mode.setCurrentIndex(self.mode.findData(key))
+        self.update_street_summary()
+
+    def rename_street(self):
+        old = self.street_choice.currentData()
+        if not old or not self.analysis:
+            return
+        text, ok = QInputDialog.getText(self, "Cambiar nombre de calle", "Nuevo nombre:", text=old)
+        name = text.strip()
+        if not ok or name == old:
+            return
+        if not name or len(name) > 100 or name.casefold() in {"sin calle", *(s.casefold() for s in self.settings.streets if s != old)}:
+            self.error("Introduce un nombre distinto de entre 1 y 100 caracteres.")
+            return
+        self.history.append(("rename", old, name))
+        self.history = self.history[-100:]
+        self.apply_street_name(old, name)
+
+    def apply_street_name(self, old, name):
+        self.settings.streets[self.settings.streets.index(old)] = name
+        for face in self.analysis.faces:
+            if face.street == old:
+                face.street = name
+        idx = self.street_choice.findData(old)
+        self.street_choice.setItemData(idx, name)
+        self.street_choice.setItemText(idx, name)
+        self.dirty = True
+        self.update_street_summary()
+        self.update_inspector()
+
     def update_street_summary(self):
         name = self.street_choice.currentData() or ""
         members = [f for f in self.analysis.faces if f.shaded and f.street == name] if self.analysis else []
         self.street_summary.setText(f"{name or 'Sin calle'}: {len(members)} {'sombreado' if len(members) == 1 else 'sombreados'} · {sum(self.analysis.area(f) for f in members):,.2f} m²")
-        self.canvas.active_street = name if self.mode.currentData() == "STREET" else ""
+        mode = self.mode.currentData()
+        self.rename_street_btn.setEnabled(bool(name))
+        self.street_tools["STREET_REMOVE"].setEnabled(bool(name))
+        for key, button in self.street_tools.items():
+            button.setChecked(mode == key)
+        self.canvas.active_street = name if mode in self.street_tools else ""
         if self.analysis and len(self.canvas.items_by_id) == len(self.analysis.faces):
             self.canvas.recolor(self.analysis, self.selected)
 
@@ -1333,11 +1396,16 @@ class MainWindow(QMainWindow):
                                         "El punto está fuera del contorno, en una exclusión o sobre una zona sin recinto.")
             return
         self.selected = face.id
-        if mode == "STREET":
+        if mode in {"STREET", "STREET_REMOVE"}:
             if not face.shaded:
                 self.statusBar().showMessage("Solo se pueden agrupar sombreados confirmados.")
                 return
             name = self.street_choice.currentData() or ""
+            if mode == "STREET_REMOVE":
+                if not name or face.street != name:
+                    self.statusBar().showMessage("Pulsa un sombreado rayado de la calle activa para quitarlo.")
+                    return
+                name = ""
             if face.street != name:
                 self.snapshot()
                 face.street = name
@@ -1411,6 +1479,14 @@ class MainWindow(QMainWindow):
         if not self.analysis or not self.history:
             return
         previous = self.history.pop()
+        if isinstance(previous, tuple) and previous[0] == "create_street":
+            self.settings.streets.remove(previous[1])
+            self.dirty = True
+            self.refresh()
+            return
+        if isinstance(previous, tuple) and previous[0] == "rename":
+            self.apply_street_name(previous[2], previous[1])
+            return
         for face, row in zip(self.analysis.faces, previous):
             face.material, face.confirmed, face.reason, face.finish, face.street = row
         self.dirty = True

@@ -419,3 +419,40 @@ def test_street_click_undo_project_and_exports(tmp_path, monkeypatch):
     assert group.dxf.description == "Calle Mayor" and [e.dxftype() for e in group]==["HATCH"]
     w.dirty=False
     w.close()
+
+
+def test_street_mask_hole_remove_and_rename(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+    from shapely.geometry import Point
+    app = QApplication.instance() or QApplication([])
+    w = MainWindow()
+    source = tmp_path/"glorieta.dxf"
+    open_limit_dxf(source)
+    w.load(source)
+    wait_for_worker(w,app)
+    ring = next(f for f in w.analysis.faces if f.geometry.interiors)
+    inner = next(f for f in w.analysis.faces if f.geometry.contains(Point(50,50)))
+    ring.confirmed = inner.confirmed = True
+    ring.street, inner.street = "Norte", "Sur"
+    w.settings.streets[:] = ["Norte","Sur"]
+    w.refresh()
+    w.street_choice.setCurrentIndex(w.street_choice.findData("Norte"))
+    w.set_street_tool("STREET_REMOVE")
+    mask = w.canvas.street_masks[ring.id]
+    assert mask.isVisible() and mask.brush().style()==Qt.BrushStyle.BDiagPattern
+    assert not mask.path().contains(QPointF(50-w.canvas.origin[0],w.canvas.origin[1]-50))
+    w.canvas_click(50,50)
+    assert inner.street=="Sur"
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Avenida Norte",True))
+    w.rename_street_btn.click()
+    assert ring.street==w.street_choice.currentData()=="Avenida Norte" and mask.isVisible()
+    w.canvas_click(61,50)
+    assert not ring.street and ring.shaded and not mask.isVisible()
+    w.undo()
+    assert ring.street=="Avenida Norte" and w.canvas.street_masks[ring.id].isVisible()
+    w.undo()
+    assert ring.street==w.street_choice.currentData()=="Norte"
+    w.mode.setCurrentIndex(w.mode.findData("INSPECT"))
+    assert not w.canvas.street_masks[ring.id].isVisible()
+    w.dirty=False
+    w.close()

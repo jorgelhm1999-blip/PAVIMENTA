@@ -1,4 +1,5 @@
-V12 · Calles y coronas de isleta
+V13 · Revisión de calles
 
-- Crea calles y asigna sombreados por clic. Consulta el total por calle, deshaz una asignación o retírala con «Sin calle». El proyecto conserva las calles; el CSV y los grupos DXF recogen las asignaciones.
-- Las coronas circulares estrechas y concéntricas con ambos bordes en ISLETA pueden proponerse como acera. En ajustes, el modo de recintos locales permite revisar zonas que el contorno global excluye.
+- Trama diagonal de vista previa sobre los sombreados que pertenecen a la calle activa. Respeta las isletas y huecos.
+- «Quitar de esta calle» permite desasignar por clic sin borrar el pavimento.
+- «Cambiar nombre…» conserva los sombreados asignados y actualiza el nombre para el proyecto, CSV y grupo DXF. Se puede deshacer con Ctrl+Z.
