@@ -259,11 +259,14 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
             layer.rgb = rgb
     if selected:
         doc.layers.new("PAV_NODOS_TXT")
+    street_hatches = {}
     for face in selected:
         suffix = suffixes[analysis.settings.face_key(face)]
         # add_hatch's color argument overrides dxfattribs["color"]. Its default
         # is ACI 7 (white/black), so BYLAYER must be passed explicitly here.
         hatch = msp.add_hatch(color=256, dxfattribs={"layer": "PAV_SOMB_" + suffix, "hatch_style": 0})
+        if face.street and face.shaded:
+            street_hatches.setdefault(face.street, []).append(hatch)
         if pattern != "SOLID":
             hatch.set_pattern_fill(pattern, color=256, angle=angle, scale=scale)
         rings = [face.geometry.exterior, *face.geometry.interiors]
@@ -272,6 +275,8 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
             vertices = ring_vertices(ring)
             hatch.paths.add_polyline_path(vertices, is_closed=True, flags=0 if i else 1)
             msp.add_lwpolyline(vertices, format="xyb", close=True, dxfattribs={"layer": "PAV_LIM_" + suffix, "color": 256})
+    for i, (name, hatches) in enumerate(street_hatches.items(), 1):
+        doc.groups.new(name=f"PAV_CALLE_{i}", description=name).set_data(hatches)
     from ezdxf.enums import TextEntityAlignment
     for face in selected:
         point = face.geometry.representative_point()

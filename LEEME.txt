@@ -1,4 +1,4 @@
-PAVIMENTA V11 · BETA PARA WINDOWS 10/11, 64 BITS
+PAVIMENTA V12 · BETA PARA WINDOWS 10/11, 64 BITS
 
 1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
    No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
@@ -65,7 +65,7 @@ Se pueden cambiar los nombres desde Ajustes. Se ignoran mayúsculas,
 espacios sobrantes y prefijos de referencia externa «XREF|» en los nombres.
 
 COMPROBACIÓN RÁPIDA DE V3
-Abre Ejemplos/Glorieta_contorno_abierto_V11.dxf. Aunque el límite esté
+Abre Ejemplos/Glorieta_contorno_abierto_V12.dxf. Aunque el límite esté
 abierto, elige «Asignar · Isleta» y pulsa en el círculo central: se sombrea.
 APARCAMIENTO_LIN sigue funcionando como alias de APARCAM_LIN.
 Con contorno abierto, la exportación avisa de que el límite global no se
@@ -153,4 +153,6 @@ Al abrir un CAD, selecciona las capas reales y asigna una función a cada una. V
 
 Añadir tipo de pavimento… crea un acabado con su propia capa y una función para bordillos. Los números de los recintos sombreados se exportan como texto en PAV_NODOS_TXT.
 
-V11: los límites de sombreados conservan arcos circulares de origen en tramos reconocidos. El análisis y las mediciones siguen usando la tolerancia de discretización. Se propone la corona de acera incluso con contorno general abierto.
+V12: los límites de sombreados conservan arcos circulares de origen en tramos reconocidos. El análisis y las mediciones siguen usando la tolerancia de discretización. Se propone la corona de acera incluso con contorno general abierto.
+
+Calles: crea una calle con nombre y pulsa los sombreados confirmados para asignarlos. «Sin calle» quita la asignación. El CSV incluye Calle y el DXF agrupa los sombreados por calle.

@@ -376,3 +376,46 @@ def test_layer_picker_with_nonstandard_names(tmp_path):
     save_project(project, source, analyze(drawing, settings), [])
     loaded = read_project(project)[1]
     assert loaded.exact_layers and loaded.layer_map == settings.layer_map
+
+
+def test_street_click_undo_project_and_exports(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+    from pavimenta.cad import export_hatches
+    from pavimenta.project import save_project, read_project, restore_faces
+    from csv import DictReader
+    app = QApplication.instance() or QApplication([])
+    w = MainWindow()
+    source = tmp_path/"source.dxf"
+    open_limit_dxf(source)
+    w.load(source)
+    wait_for_worker(w,app)
+    face = next(f for f in w.analysis.faces if f.geometry.interiors)
+    p = face.geometry.representative_point()
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("Calle Mayor", True))
+    w.create_street()
+    w.canvas_click(p.x,p.y)
+    assert not face.street
+    w.mode.setCurrentIndex(w.mode.findData("ACERA"))
+    w.canvas_click(p.x,p.y)
+    w.mode.setCurrentIndex(w.mode.findData("STREET"))
+    w.canvas_click(p.x,p.y)
+    assert face.street == "Calle Mayor" and "1 sombreado ·" in w.street_summary.text()
+    w.street_choice.setCurrentIndex(0)
+    w.canvas_click(p.x,p.y)
+    assert not face.street and face.shaded
+    w.undo()
+    assert face.street == "Calle Mayor"
+    save_project(tmp_path/"p.json",source,w.analysis,[])
+    _,settings,_,saved = read_project(tmp_path/"p.json")
+    restored = analyze(w.drawing,settings)
+    restore_faces(restored,saved)
+    assert [f.street for f in restored.faces if f.shaded]==["Calle Mayor"]
+    w.write_csv(tmp_path/"m.csv")
+    with (tmp_path/"m.csv").open(encoding="utf-8-sig") as src:
+        assert [r["Calle"] for r in DictReader(src,delimiter=";") if r["Exportado"]=="Sí"]==["Calle Mayor"]
+    export_hatches(restored,tmp_path/"g.dxf")
+    doc = ezdxf.readfile(tmp_path/"g.dxf")
+    _,group = next(iter(doc.groups))
+    assert group.dxf.description == "Calle Mayor" and [e.dxftype() for e in group]==["HATCH"]
+    w.dirty=False
+    w.close()

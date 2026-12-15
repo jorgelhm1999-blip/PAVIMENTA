@@ -40,7 +40,7 @@ def save_project(destination, source, analysis, extra_lines):
         "source": os.path.relpath(source, destination.parent),
         "source_sha256": file_hash(source), "settings": asdict(analysis.settings),
         "closures": [{"coordinates": list(l.geometry.coords), "category": l.category} for l in extra_lines],
-        "faces": [{"key": face_key(f), "material": f.material, "confirmed": f.confirmed, "finish":f.finish, "reason":f.reason} for f in analysis.faces],
+        "faces": [{"key": face_key(f), "material": f.material, "confirmed": f.confirmed, "street":f.street, "finish":f.finish, "reason":f.reason} for f in analysis.faces],
         "curbs": [{"coordinates": list(c.geometry.coords), "kind": c.kind,
                    "confirmed": c.confirmed, "enabled": c.enabled,
                    "manual": c.manual, "reason": c.reason} for c in analysis.curbs],
@@ -93,6 +93,7 @@ def restore_faces(analysis, saved):
         row = lookup.get(face_key(face))
         if row and row["material"] in CATEGORIES:
             face.material, face.confirmed = row["material"], bool(row["confirmed"])
+            face.street = row.get("street", "") if row.get("street") in analysis.settings.streets else ""
             face.finish = row.get("finish", "") if row.get("finish") in analysis.settings.finishes else ""
             if face.confirmed:
                 face.reason = "Asignación confirmada recuperada del proyecto."

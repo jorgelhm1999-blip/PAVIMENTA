@@ -26,7 +26,7 @@ from .model import Settings, CATEGORIES, SourceLine, DEFAULT_LAYERS, normalize_l
 from .cad import read_document, load_drawing, export_hatches
 from .geometry import analyze, propose, line_parts
 from .demo import create_demo
-from .project import save_project, read_project, restore_faces, face_key
+from .project import save_project, read_project, restore_faces, face_key, SavedFaces
 from . import ai
 from .credentials import protect_key,unprotect_key
 from . import curbs
@@ -274,7 +274,8 @@ class Canvas(QGraphicsView):
             color = QColor(CATEGORIES[face.material][1])
             color.setAlpha(215 if face.confirmed else 25 if face.material == "SIN ASIGNAR" else 130)
             item.setBrush(QBrush(color))
-            pen = QPen(QColor("#69ffd0" if face.id == selected else "#192c40"), 3 if face.id == selected else 1)
+            grouped = face.shaded and bool(face.street) and face.street == getattr(self, "active_street", "")
+            pen = QPen(QColor("#69ffd0" if face.id == selected else "#36d9ff" if grouped else "#192c40"), 3 if face.id == selected or grouped else 1)
             pen.setCosmetic(True)
             if not face.confirmed:
                 pen.setStyle(Qt.PenStyle.DashLine)
@@ -395,6 +396,9 @@ class SettingsDialog(QDialog):
         form.addRow("Tolerancia de cierre", self.tol)
         form.addRow("Desviación máxima de curvas", self.curve)
         form.addRow("Aviso de área mínima", self.area)
+        self.local_faces = QCheckBox("Usar recintos locales sin recortar por CONTORNO")
+        self.local_faces.setChecked(settings.local_faces)
+        form.addRow(self.local_faces)
         layout.addLayout(form)
         self.table = QTableWidget(len(settings.layer_map), 2)
         self.table.setHorizontalHeaderLabels(["Capa de origen", "Función"])
@@ -434,7 +438,7 @@ class SettingsDialog(QDialog):
                     raise ValueError("Cada capa debe tener una única función.")
                 mapping[layer] = self.table.item(i, 1).text()
         settings = Settings(self.tol.value()/factor, self.curve.value()/factor, self.area.value(), factor, mapping,
-                            dict(self.parent().settings.pavement_names), self.parent().settings.exact_layers, deepcopy(self.parent().settings.finishes))
+                            dict(self.parent().settings.pavement_names), self.parent().settings.exact_layers, deepcopy(self.parent().settings.finishes), list(self.parent().settings.streets), self.local_faces.isChecked())
         settings.validate()
         return settings, self.oda.text().strip()
 
@@ -522,6 +526,7 @@ class MainWindow(QMainWindow):
         for key, (name, color) in CATEGORIES.items():
             self.mode.addItem("Asignar · " + name, key)
             self.mode.setItemData(self.mode.count()-1, QColor(color), Qt.ItemDataRole.DecorationRole)
+        self.mode.addItem("Asignar sombreados a calle", "STREET")
         self.mode.addItem("Añadir cierre · dos puntos", "CIERRE")
         self.mode.addItem("Cerrar CONTORNO · dos puntos", "CONTORNO")
         self.mode.addItem("Inspeccionar bordillo", "CURB_INSPECT")
@@ -606,6 +611,22 @@ class MainWindow(QMainWindow):
             btn.clicked.connect(action)
             cl.addWidget(btn)
         tabs.addTab(curb_group, "Bordillos")
+        streets = QWidget()
+        sl = QVBoxLayout(streets)
+        create = QPushButton("Crear calle…")
+        create.clicked.connect(self.create_street)
+        sl.addWidget(create)
+        self.street_choice = QComboBox()
+        sl.addWidget(self.street_choice)
+        self.street_summary = QLabel()
+        self.street_summary.setWordWrap(True)
+        sl.addWidget(self.street_summary)
+        help_msg = QLabel("Elige una calle y pulsa dentro de cada sombreado confirmado. Para corregirlo, elige otra calle o «Sin calle» y vuelve a pulsar.")
+        help_msg.setWordWrap(True)
+        sl.addWidget(help_msg)
+        sl.addStretch()
+        tabs.addTab(streets, "Calles")
+        self.street_choice.currentIndexChanged.connect(self.update_street_summary)
         tabs.currentChanged.connect(self.switch_review_tab)
         side.addWidget(tabs, 1)
         names_btn = QPushButton("Nombres de pavimentos…")
@@ -728,8 +749,10 @@ class MainWindow(QMainWindow):
                 defaults.layer_map = dialog.mapping()
                 self.load(path, settings=defaults, document=document)
 
-    def load(self, path, extras=None, saved=None, project=None, settings=None, document=None):
-        settings = settings or self.settings
+    def load(self, path, extras=None, saved=None, project=None, settings=None, document=None, modified=False):
+        settings = deepcopy(settings or self.settings)
+        if saved is None and extras is None:
+            settings.streets = []
         extras = [] if extras is None else extras
         def action():
             drawing = load_drawing(path, settings, self.oda, document=document)
@@ -743,7 +766,7 @@ class MainWindow(QMainWindow):
             self.settings = settings
             self.drawing, self.analysis, issue = payload
             self.source, self.extras, self.project = Path(path), extras, project
-            self.selected, self.history, self.dirty = None, [], False
+            self.selected, self.history, self.dirty = None, [], modified
             self.selected_curb, self.curb_history, self.closure_start = None, [], None
             self.ai_runs,self.ai_notes=0,""
             self.ai_run_btn.setText("Proponer pavimentos con IA")
@@ -838,7 +861,7 @@ class MainWindow(QMainWindow):
         self.ai_status.setText("Cancelando IA · Esperando el fin de la petición actual")
 
     def apply_ai_result(self,result,protect=True):
-        previous=[(f.material,f.confirmed,f.reason,f.finish) for f in self.analysis.faces]
+        previous=[(f.material,f.confirmed,f.reason,f.finish,f.street) for f in self.analysis.faces]
         stats=ai.apply_result(self.analysis,result,protect)
         self.history.append(previous)
         self.history=self.history[-100:]
@@ -875,9 +898,23 @@ class MainWindow(QMainWindow):
             self.settings, self.oda = settings, oda
             self.preferences.setValue("oda", oda)
             if self.source:
-                self.load(self.source, self.extras)
+                saved = SavedFaces([{"key": face_key(f), "material": f.material, "confirmed": f.confirmed,
+                                     "reason": f.reason, "street": f.street, "finish": f.finish}
+                                    for f in self.analysis.faces]) if self.analysis else SavedFaces()
+                if self.analysis:
+                    saved.curbs, saved.curbs_signature = self.analysis.curbs, self.analysis.curbs_signature
+                self.load(self.source, self.extras, saved, self.project, settings, modified=True)
 
     def refresh(self, fit=False):
+        street = self.street_choice.currentData()
+        self.street_choice.blockSignals(True)
+        self.street_choice.clear()
+        self.street_choice.addItem("Sin calle", "")
+        for name in self.settings.streets:
+            self.street_choice.addItem(name, name)
+        self.street_choice.setCurrentIndex(max(0, self.street_choice.findData(street)))
+        self.street_choice.blockSignals(False)
+        self.update_street_summary()
         self.table.blockSignals(True)
         self.table.setRowCount(len(self.analysis.faces) if self.analysis else 0)
         if self.analysis:
@@ -891,6 +928,8 @@ class MainWindow(QMainWindow):
             total = self.analysis.domain.area*self.analysis.settings.meters_per_unit**2
             limit_text = (f"Contorno verificado: {total:,.2f} m²" if self.analysis.contour_complete else
                           f"Contorno abierto · trabajo por recintos\nÁrea de recintos cerrados: {total:,.2f} m²")
+            if self.settings.local_faces:
+                limit_text = f"Recintos locales sin recorte: {total:,.2f} m²"
             self.summary.setText(f"{len(self.analysis.faces)} recintos · {count} confirmados\n{limit_text}")
             self.messages.setPlainText("\n".join(self.analysis.warnings))
             self.canvas.render(self.analysis, fit=fit)
@@ -921,6 +960,31 @@ class MainWindow(QMainWindow):
             self.select_curb_row()
         elif self.mode.currentData() in {"CURB_INSPECT", "CURB_SPLIT", "CURB_ADD", "CURB_SOURCE"}:
             self.inspector.setText("Selecciona un bordillo en el dibujo o en la tabla. Cambia su tipo, divídelo o márcalo como «Sin bordillo».")
+
+    def create_street(self):
+        if not self.analysis:
+            self.statusBar().showMessage("Abre un dibujo antes de crear una calle.")
+            return
+        text, ok = QInputDialog.getText(self, "Crear calle", "Nombre de la calle:")
+        if not ok:
+            return
+        name = text.strip()
+        if not name or len(name) > 100 or name.casefold() in {"sin calle", *(s.casefold() for s in self.settings.streets)}:
+            self.error("Introduce un nombre distinto de entre 1 y 100 caracteres.")
+            return
+        self.settings.streets.append(name)
+        self.dirty = True
+        self.street_choice.addItem(name, name)
+        self.street_choice.setCurrentIndex(self.street_choice.count()-1)
+        self.mode.setCurrentIndex(self.mode.findData("STREET"))
+
+    def update_street_summary(self):
+        name = self.street_choice.currentData() or ""
+        members = [f for f in self.analysis.faces if f.shaded and f.street == name] if self.analysis else []
+        self.street_summary.setText(f"{name or 'Sin calle'}: {len(members)} {'sombreado' if len(members) == 1 else 'sombreados'} · {sum(self.analysis.area(f) for f in members):,.2f} m²")
+        self.canvas.active_street = name if self.mode.currentData() == "STREET" else ""
+        if self.analysis and len(self.canvas.items_by_id) == len(self.analysis.faces):
+            self.canvas.recolor(self.analysis, self.selected)
 
     def add_finish(self):
         from uuid import uuid4
@@ -1159,6 +1223,7 @@ class MainWindow(QMainWindow):
 
     def change_mode(self):
         self.closure_start = None
+        self.update_street_summary()
         self.canvas.clear_snap()
         self.canvas.highlight_curb(None)
         removing = self.mode.currentData() == "CURB_REMOVE"
@@ -1174,10 +1239,10 @@ class MainWindow(QMainWindow):
 
     def switch_review_tab(self, index):
         self.pavement_actions.setVisible(index == 0)
-        self.mode.setCurrentIndex(self.mode.findData("CURB_INSPECT" if index == 1 else "INSPECT"))
+        self.mode.setCurrentIndex(self.mode.findData("CURB_INSPECT" if index == 1 else "STREET" if index == 2 else "INSPECT"))
 
     def snapshot(self):
-        self.history.append([(f.material, f.confirmed, f.reason, f.finish) for f in self.analysis.faces])
+        self.history.append([(f.material, f.confirmed, f.reason, f.finish, f.street) for f in self.analysis.faces])
         self.history = self.history[-100:]
 
     def snap_point(self, x, y):
@@ -1268,6 +1333,19 @@ class MainWindow(QMainWindow):
                                         "El punto está fuera del contorno, en una exclusión o sobre una zona sin recinto.")
             return
         self.selected = face.id
+        if mode == "STREET":
+            if not face.shaded:
+                self.statusBar().showMessage("Solo se pueden agrupar sombreados confirmados.")
+                return
+            name = self.street_choice.currentData() or ""
+            if face.street != name:
+                self.snapshot()
+                face.street = name
+                self.dirty = True
+            self.update_street_summary()
+            self.table.selectRow(face.id-1)
+            self.statusBar().showMessage(f"Sombreado #{face.id} · {name or 'Sin calle'}")
+            return
         if mode == "SEED":
             self.snapshot()
             face.finish = ""
@@ -1280,6 +1358,8 @@ class MainWindow(QMainWindow):
             face.finish = mode if mode in self.settings.finishes else ""
             face.material = self.settings.finishes[mode][1] if face.finish else mode
             face.confirmed = mode != "SIN ASIGNAR"
+            if not face.shaded:
+                face.street = ""
             face.reason = "Asignación manual."
             self.dirty = True
         self.refresh()
@@ -1297,7 +1377,7 @@ class MainWindow(QMainWindow):
     def update_inspector(self):
         if self.analysis and self.selected and self.selected <= len(self.analysis.faces):
             face = self.analysis.faces[self.selected-1]
-            self.inspector.setText(f"#{face.id} · {self.settings.pavement_name(self.settings.face_key(face))} · {self.analysis.area(face):,.2f} m² · {'Confirmado' if face.confirmed else 'Pendiente de revisión'}\n{face.reason}")
+            self.inspector.setText(f"#{face.id} · {self.settings.pavement_name(self.settings.face_key(face))} · {self.analysis.area(face):,.2f} m² · {face.street or 'Sin calle'} · {'Confirmado' if face.confirmed else 'Pendiente de revisión'}\n{face.reason}")
             self.canvas.recolor(self.analysis, self.selected)
 
     def confirm_one(self):
@@ -1332,7 +1412,7 @@ class MainWindow(QMainWindow):
             return
         previous = self.history.pop()
         for face, row in zip(self.analysis.faces, previous):
-            face.material, face.confirmed, face.reason, face.finish = row
+            face.material, face.confirmed, face.reason, face.finish, face.street = row
         self.dirty = True
         self.refresh()
 
@@ -1345,7 +1425,7 @@ class MainWindow(QMainWindow):
     def reanalyze(self):
         if not self.drawing:
             return
-        saved = [{"key": face_key(f), "material": f.material, "confirmed": f.confirmed, "finish": f.finish} for f in self.analysis.faces] if self.analysis else []
+        saved = [{"key": face_key(f), "material": f.material, "confirmed": f.confirmed, "finish": f.finish, "street": f.street} for f in self.analysis.faces] if self.analysis else []
         old_curbs = deepcopy(self.analysis.curbs) if self.analysis else []
         old_signature = self.analysis.curbs_signature if self.analysis else ""
         def done(payload):
@@ -1406,7 +1486,7 @@ class MainWindow(QMainWindow):
         if pending or not self.analysis.contour_complete:
             notes = []
             if not self.analysis.contour_complete:
-                notes.append("CONTORNO_LIN no está cerrado: el límite global no se ha verificado. La salida contiene recintos locales revisados y puede no representar toda la actuación.")
+                notes.append("El límite global no se ha verificado. La salida contiene recintos locales revisados y puede no representar toda la actuación.")
             if pending:
                 notes.append(f"Hay {pending} recintos sin confirmar o asignar; se omitirán.")
             answer = QMessageBox.question(self, "Exportación por recintos", "\n\n".join(notes) + f"\n\n¿Exportar los {len(exportable)} recintos confirmados?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
@@ -1477,10 +1557,10 @@ class MainWindow(QMainWindow):
     def write_csv(self, path):
         with open(path, "w", encoding="utf-8-sig", newline="") as stream:
             writer = csv.writer(stream, delimiter=";")
-            writer.writerow(["Recinto", "Pavimento", "Superficie_m2", "Confirmado", "Exportado", "Contorno_global_verificado", "Observación", "Función"])
+            writer.writerow(["Recinto", "Pavimento", "Superficie_m2", "Confirmado", "Exportado", "Contorno_global_verificado", "Observación", "Función", "Calle"])
             for face in self.analysis.faces:
                 exported = face.confirmed and face.material not in {"SIN ASIGNAR", "EXCLUIR"}
-                writer.writerow([face.id, self.settings.pavement_name(self.settings.face_key(face)), f"{self.analysis.area(face):.4f}".replace(".", ","), "Sí" if face.confirmed else "No", "Sí" if exported else "No", "Sí" if self.analysis.contour_complete else "No", face.reason, face.material])
+                writer.writerow([face.id, self.settings.pavement_name(self.settings.face_key(face)), f"{self.analysis.area(face):.4f}".replace(".", ","), "Sí" if face.confirmed else "No", "Sí" if exported else "No", "Sí" if self.analysis.contour_complete else "No", face.reason, face.material, face.street if exported else ""])
 
     def write_curb_csv(self, path):
         with open(path, "w", encoding="utf-8-sig", newline="") as stream:

@@ -127,7 +127,7 @@ def analyze(drawing, settings, extra_lines=()):
     contour_network = _noded(contour, grid)
     cp, cc, cd, ci = polygonize_full(line_parts(contour_network))
     contour_faces = list(get_parts(cp))
-    contour_complete = bool(contour_faces) and cc.length + cd.length + ci.length <= grid * 10
+    contour_complete = not settings.local_faces and bool(contour_faces) and cc.length + cd.length + ci.length <= grid * 10
     # Exterior shells produce odd/even nesting: nested contour loops are exclusions.
     shells = [Polygon(p.exterior) for p in contour_faces]
     included, excluded = [], []
@@ -142,7 +142,9 @@ def analyze(drawing, settings, extra_lines=()):
         # Locally bounded regions remain usable even when the global limit is
         # open. Their union is a working area, explicitly NOT a verified limit.
         noded = network
-        if contour:
+        if settings.local_faces:
+            warnings.insert(0, "Modo recintos locales: CONTORNO delimita recintos sin excluir superficies. Revisa las parcelas antes de confirmar.")
+        elif contour:
             warnings.insert(0, "CONTORNO_LIN está abierto o incompleto. Puedes asignar los recintos cerrados disponibles; el límite global aún no está verificado. Añade cierres de CONTORNO para completarlo.")
         else:
             warnings.insert(0, "No se ha encontrado CONTORNO_LIN. Puedes asignar recintos cerrados locales; el límite global de la actuación no está verificado.")
@@ -151,7 +153,7 @@ def analyze(drawing, settings, extra_lines=()):
     exclusions = union_all(excluded)
     all_faces = [p for p in get_parts(polys)
                  if (not contour_complete or domain.covers(p.representative_point()))
-                 and not exclusions.covers(p.representative_point())]
+                 and (settings.local_faces or not exclusions.covers(p.representative_point()))]
     if not contour_complete:
         domain = union_all(all_faces)
     # Retain tiny faces to make omissions explicit; they remain unassigned.
@@ -288,8 +290,14 @@ def propose(analysis, road_face=None):
                 continue
             outer, inner = poly.exterior, poly.interiors[0]
             hole, shell = Polygon(inner), Polygon(outer)
+            # Some plans draw both edges of the circular island on ISLETA.
+            # Only infer a sidewalk for a narrow concentric, nearly circular pair.
+            same_island = (outer.intersection(islands).length >= .98 * outer.length
+                           and hole.area >= .55 * shell.area
+                           and all(12.566370614 * p.area / p.length**2 > .985 for p in (shell, hole))
+                           and hole.centroid.distance(shell.centroid) <= .1 * (shell.area-hole.area)/shell.length)
             if (hole.area >= .25 * shell.area and hole.covers(shell.centroid)
-                    and outer.intersection(sidewalks).length >= .98 * outer.length
+                    and (outer.intersection(sidewalks).length >= .98 * outer.length or same_island)
                     and inner.intersection(islands).length >= .98 * inner.length):
                 face.material = "ACERA"
-                face.reason = "Corona entre el borde exterior de acera y el borde interior de isleta."
+                face.reason = "Corona de acera propuesta entre dos bordes cerrados de la isleta. Revisar."

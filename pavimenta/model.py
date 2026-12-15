@@ -39,6 +39,9 @@ class Settings:
 
     finishes: dict = field(default_factory=dict)  # id -> [display name, base role]
 
+    streets: list = field(default_factory=list)
+    local_faces: bool = False
+
     def face_key(self, face):
         entry = self.finishes.get(face.finish)
         return face.finish if entry and entry[1] == face.material else face.material
@@ -90,6 +93,11 @@ class Face:
     confirmed: bool = False
     reason: str = "Recinto pendiente de asignación."
     finish: str = ""
+    street: str = ""
+
+    @property
+    def shaded(self):
+        return self.confirmed and self.material not in {"SIN ASIGNAR", "EXCLUIR"}
 
 
 @dataclass

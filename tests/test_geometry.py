@@ -349,3 +349,23 @@ def test_open_domain_acera_ring_exports_two_curved_loops(tmp_path):
         assert abs(sum(4*math.atan(b) for _,_,b in loop.vertices)) == pytest.approx(2*math.pi, abs=1e-5)
     assert all(p.has_arc for p in result.modelspace().query('LWPOLYLINE'))
     assert not result.audit().has_errors
+
+
+def test_local_review_recovers_same_layer_annulus_outside_parcel(tmp_path):
+    doc = ezdxf.new()
+    m = doc.modelspace()
+    m.add_lwpolyline([(30,30),(40,30),(40,40),(30,40)],close=True,dxfattribs={"layer":"CONTORNO_LIN"})
+    for r in (10,12):
+        m.add_circle((0,0),r,dxfattribs={"layer":"ISLETA_LIN"})
+    path = tmp_path/"glorieta.dxf"
+    doc.saveas(path)
+    drawing = load_drawing(path, Settings())
+    assert len(analyze(drawing, Settings()).faces) == 1
+    analysis = analyze(drawing, Settings(local_faces=True))
+    ring, = [f for f in analysis.faces if f.geometry.covers(Point(11,0))]
+    assert ring.material == "ACERA" and not ring.confirmed
+    assert not ring.geometry.covers(Point(0,0))
+    ring.confirmed = True
+    export_hatches(analysis, tmp_path/"corona.dxf")
+    hatch, = ezdxf.readfile(tmp_path/"corona.dxf").modelspace().query("HATCH")
+    assert len(hatch.paths)==2 and all(any(b for x,y,b in loop.vertices) for loop in hatch.paths)
