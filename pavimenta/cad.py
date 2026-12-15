@@ -68,6 +68,64 @@ def flatten_entity(entity, distance):
     return result
 
 
+def native_chords(entity, distance):
+    kind = entity.dxftype()
+    if kind in {"ARC", "CIRCLE"}:
+        normal = entity.dxf.extrusion
+        if abs(normal.x) + abs(normal.y) > 1e-10:
+            return  # the XY projection is an ellipse
+        center = entity.ocs().to_wcs(entity.dxf.center)
+        points = flatten_entity(entity, distance)
+        if kind == "CIRCLE" and points:
+            points[-1] = points[0]
+        for a, b in zip(points, points[1:]):
+            yield ((a.x, a.y), (b.x, b.y), (center.x, center.y))
+    elif kind in {"LWPOLYLINE", "POLYLINE"} and not getattr(entity, "is_3d_polyline", False):
+        for part in entity.virtual_entities():
+            if part.dxftype() == "ARC":
+                yield from native_chords(part, distance)
+
+
+def circular_paths(analysis):
+    """Match only complete, unmodified native chords on the analysis precision grid."""
+    from shapely import set_precision
+    from shapely.geometry import Point
+    from functools import lru_cache
+    grid = max(1e-8, min(analysis.settings.curve_error,
+                          analysis.settings.tolerance or analysis.settings.curve_error)/1000)
+    @lru_cache(maxsize=65536)
+    def key(xy):
+        return set_precision(Point(xy), grid).coords[0]
+    lookup = {}
+    for line in analysis.lines:
+        for a, b, center in line.arcs:
+            a, b = key(a), key(b)
+            if a != b:
+                lookup[a,b] = lookup[b,a] = center
+    def vertices(ring):
+        coords = list(ring.coords)
+        out = []
+        prev, sweep = None, 0.
+        for a, b in zip(coords, coords[1:]):
+            center = lookup.get((key(a),key(b))) if lookup else None
+            if center is None:
+                out.append((*a, 0.))
+                prev, sweep = None, 0.
+                continue
+            x, y = center
+            ax, ay, bx, by = a[0]-x, a[1]-y, b[0]-x, b[1]-y
+            angle = math.atan2(ax*by-ay*bx, ax*bx+ay*by)
+            if prev == center and sweep*angle > 0 and abs(sweep+angle) <= math.pi:
+                sweep += angle
+                out[-1] = (*out[-1][:2], math.tan(sweep/4))
+            else:
+                sweep = angle
+                out.append((*a, math.tan(angle/4)))
+            prev = center
+        return out
+    return vertices
+
+
 def configure_oda(executable=""):
     if executable:
         path = Path(executable)
@@ -149,7 +207,7 @@ def load_drawing(path, settings, oda_path="", document=None):
                 coords[-1] = coords[0]
             geometry = LineString(coords)
             if geometry.length > 1e-10:
-                lines.append(SourceLine(geometry, category, layer, entity.dxf.get("handle", "")))
+                lines.append(SourceLine(geometry, category, layer, entity.dxf.get("handle", ""), tuple(native_chords(entity, settings.curve_error))))
         except Exception as exc:
             ignored[f"{kind} ({type(exc).__name__})"] += 1
 
@@ -188,6 +246,7 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
     doc.header["$MEASUREMENT"] = 1
     doc.appids.add("PAVIMENTA")
     msp = doc.modelspace()
+    ring_vertices = circular_paths(analysis)
     suffixes = pavement_layer_names(analysis.settings)
     for material in suffixes:
         role = analysis.settings.finishes[material][1] if material in analysis.settings.finishes else material
@@ -207,13 +266,12 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
         hatch = msp.add_hatch(color=256, dxfattribs={"layer": "PAV_SOMB_" + suffix, "hatch_style": 0})
         if pattern != "SOLID":
             hatch.set_pattern_fill(pattern, color=256, angle=angle, scale=scale)
-        hatch.paths.add_polyline_path(list(face.geometry.exterior.coords)[:-1], is_closed=True, flags=1)
-        rings = [face.geometry.exterior] + list(face.geometry.interiors)
-        for ring in face.geometry.interiors:
-            hatch.paths.add_polyline_path(list(ring.coords)[:-1], is_closed=True, flags=0)
+        rings = [face.geometry.exterior, *face.geometry.interiors]
         hatch.set_xdata("PAVIMENTA", [(1000, __version__), (1070, face.id), (1000, face.material), (1040, analysis.area(face))])
-        for ring in rings:
-            msp.add_lwpolyline(list(ring.coords)[:-1], close=True, dxfattribs={"layer": "PAV_LIM_" + suffix, "color": 256})
+        for i, ring in enumerate(rings):
+            vertices = ring_vertices(ring)
+            hatch.paths.add_polyline_path(vertices, is_closed=True, flags=0 if i else 1)
+            msp.add_lwpolyline(vertices, format="xyb", close=True, dxfattribs={"layer": "PAV_LIM_" + suffix, "color": 256})
     from ezdxf.enums import TextEntityAlignment
     for face in selected:
         point = face.geometry.representative_point()

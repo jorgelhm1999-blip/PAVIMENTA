@@ -79,6 +79,7 @@ class SourceLine:
     category: str
     layer: str = ""
     handle: str = ""
+    arcs: tuple = ()  # original circular chords and WCS centres
 
 
 @dataclass

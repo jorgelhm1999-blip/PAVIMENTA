@@ -323,3 +323,29 @@ def test_corrected_parking_layer_and_legacy_alias(tmp_path,layer):
 def test_old_project_settings_use_corrected_parking_name():
     s = Settings(layer_map={"APARCAMIENTO_LIN":"APARCAMIENTO"})
     assert s.layer_map == {"APARCAM_LIN":"APARCAMIENTO"}
+
+
+def test_open_domain_acera_ring_exports_two_curved_loops(tmp_path):
+    doc = ezdxf.new()
+    x, y = 440000, 4460000
+    m = doc.modelspace()
+    m.add_circle((x,y), 10, dxfattribs={'layer':'ISLETA_LIN'})
+    m.add_lwpolyline([(x-12,y,1), (x+12,y,1)], format='xyb', close=True,
+                     dxfattribs={'layer':'ACERA_LIN'})
+    m.add_line((x-30,y-30), (x+30,y-30), dxfattribs={'layer':'CONTORNO_LIN'})
+    source = tmp_path/'curvas.dxf'
+    doc.saveas(source)
+    a = analyze(load_drawing(source, Settings()), Settings())
+    ring = next(f for f in a.faces if f.geometry.interiors)
+    assert ring.material == 'ACERA' and not a.contour_complete
+    ring.confirmed = True
+    out = tmp_path/'corona.dxf'
+    export_hatches(a, out, source)
+    result = ezdxf.readfile(out)
+    hatch, = result.modelspace().query('HATCH')
+    assert len(hatch.paths) == 2
+    for loop in hatch.paths:
+        assert 2 <= len(loop.vertices) <= 6
+        assert abs(sum(4*math.atan(b) for _,_,b in loop.vertices)) == pytest.approx(2*math.pi, abs=1e-5)
+    assert all(p.has_arc for p in result.modelspace().query('LWPOLYLINE'))
+    assert not result.audit().has_errors

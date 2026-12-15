@@ -277,3 +277,19 @@ def propose(analysis, road_face=None):
         if len(candidates) == 1:
             face.material = candidates[0]
             face.reason = "Recinto cerrado delimitado por una única capa de pavimento. Revisar."
+
+    # A closed sidewalk ring can be recognised locally without a road seed.
+    sidewalks = union_all([l.geometry for l in analysis.lines if l.category == "ACERA"]).buffer(eps)
+    islands = merged.get("ISLETA")
+    if islands is not None:
+        for face in faces:
+            poly = face.geometry
+            if face.confirmed or poly.area < threshold or len(poly.interiors) != 1:
+                continue
+            outer, inner = poly.exterior, poly.interiors[0]
+            hole, shell = Polygon(inner), Polygon(outer)
+            if (hole.area >= .25 * shell.area and hole.covers(shell.centroid)
+                    and outer.intersection(sidewalks).length >= .98 * outer.length
+                    and inner.intersection(islands).length >= .98 * inner.length):
+                face.material = "ACERA"
+                face.reason = "Corona entre el borde exterior de acera y el borde interior de isleta."

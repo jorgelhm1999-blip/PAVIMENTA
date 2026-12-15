@@ -1,1 +1,1 @@
-V10: números de los recintos sombreados en la capa PAV_NODOS_TXT y tipos de pavimento adicionales con nombre, capas propias y función para bordillos. Conserva el selector de capas y las herramientas de V8 y V9.
+V11: límites de HATCH y polilíneas PAV_LIM con arcos circulares nativos recuperados del CAD. Detección local de coronas entre ISLETA y ACERA sin depender de un contorno global cerrado.
