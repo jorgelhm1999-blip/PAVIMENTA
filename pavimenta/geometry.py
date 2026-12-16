@@ -7,7 +7,7 @@ from shapely import STRtree, union_all, polygonize_full, get_parts
 from shapely.geometry import Point, LineString, Polygon
 from shapely.ops import nearest_points
 
-from .model import SourceLine, Face, Analysis
+from .model import SourceLine, Face, Analysis, polygon_key
 
 
 def line_parts(geometry):
@@ -118,11 +118,25 @@ def open_endpoints(geometry):
     return [Point(coords) for coords, count in counts.items() if count == 1]
 
 
+def precision_grid(settings):
+    return max(1e-8, min(settings.curve_error, settings.tolerance or settings.curve_error) / 1000)
+
+
+def diagnose_point(analysis, point):
+    """Look at the complete, repaired line network, including excluded parcels."""
+    network = _noded(analysis.lines, precision_grid(analysis.settings))
+    polygons, _, _, _ = polygonize_full(line_parts(network))
+    polygon = next((p for p in get_parts(polygons) if p.contains(point)), None)
+    if polygon is not None:
+        return polygon, []
+    return None, sorted(open_endpoints(network), key=lambda p: p.distance(point))[:4]
+
+
 def analyze(drawing, settings, extra_lines=()):
     settings.validate()
     lines, moved, max_move = repair_endpoints(drawing.lines + list(extra_lines), settings.tolerance)
     warnings = list(drawing.warnings)
-    grid = max(1e-8, min(settings.curve_error, settings.tolerance or settings.curve_error) / 1000)
+    grid = precision_grid(settings)
     contour = [line for line in lines if line.category == "CONTORNO"]
     contour_network = _noded(contour, grid)
     cp, cc, cd, ci = polygonize_full(line_parts(contour_network))
@@ -154,6 +168,21 @@ def analyze(drawing, settings, extra_lines=()):
     all_faces = [p for p in get_parts(polys)
                  if (not contour_complete or domain.covers(p.representative_point()))
                  and (settings.local_faces or not exclusions.covers(p.representative_point()))]
+    restored = []
+    if settings.recovered_faces and not settings.local_faces:
+        full_polys = polygonize_full(line_parts(network))[0] if contour_complete else polys
+        keys = set(settings.recovered_faces)
+        accepted = STRtree(all_faces)
+        for p in get_parts(full_polys):
+            if polygon_key(p) not in keys:
+                continue
+            if any(p.intersection(all_faces[int(i)]).area > grid**2 for i in accepted.query(p)):
+                continue
+            restored.append(p)
+        if restored:
+            all_faces.extend(restored)
+            contour_complete = False  # geometry has explicitly departed from the declared global limit
+            warnings.append(f"{len(restored)} recintos cerrados recuperados manualmente fuera del límite o de una exclusión de CONTORNO.")
     if not contour_complete:
         domain = union_all(all_faces)
     # Retain tiny faces to make omissions explicit; they remain unassigned.

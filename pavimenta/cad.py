@@ -249,8 +249,7 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
     ring_vertices = circular_paths(analysis)
     suffixes = pavement_layer_names(analysis.settings)
     for material in suffixes:
-        role = analysis.settings.finishes[material][1] if material in analysis.settings.finishes else material
-        color = CATEGORIES[role][1]
+        color = analysis.settings.pavement_color(material)
         if material in {"SIN ASIGNAR", "EXCLUIR"}:
             continue
         rgb = tuple(int(color[i:i+2], 16) for i in (1, 3, 5))

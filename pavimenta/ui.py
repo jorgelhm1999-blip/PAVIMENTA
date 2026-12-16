@@ -22,9 +22,9 @@ from shapely.ops import nearest_points
 from shapely import union_all, STRtree
 
 from . import __version__
-from .model import Settings, CATEGORIES, SourceLine, DEFAULT_LAYERS, normalize_layer
+from .model import Settings, CATEGORIES, SourceLine, DEFAULT_LAYERS, normalize_layer, polygon_key
 from .cad import read_document, load_drawing, export_hatches
-from .geometry import analyze, propose, line_parts
+from .geometry import analyze, propose, line_parts, diagnose_point
 from .demo import create_demo
 from .project import save_project, read_project, restore_faces, face_key, SavedFaces
 from . import ai
@@ -113,6 +113,7 @@ class Canvas(QGraphicsView):
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
         self.origin = (0, 0)
         self.pan = None
+        self.diagnostic_items = []
         self.street_masks = {}
         self.items_by_id = {}
         self.issue_items = []
@@ -201,6 +202,7 @@ class Canvas(QGraphicsView):
         self.snap_marker = self.closure_preview = None
         self.scene().clear()
         self.street_masks.clear()
+        self.diagnostic_items.clear()
         self.items_by_id, self.issue_items, self.label_items, self.source_items = {}, [], [], []
         self.curb_items = []
         self.curb_rows = []
@@ -270,10 +272,27 @@ class Canvas(QGraphicsView):
         if fit:
             self.fit_all()
 
+    def clear_diagnostic(self):
+        for item in self.diagnostic_items:
+            self.scene().removeItem(item)
+        self.diagnostic_items.clear()
+
+    def show_diagnostic_points(self, points):
+        self.clear_diagnostic()
+        pen = QPen(QColor("#ffcc51"), 2.5)
+        pen.setCosmetic(True)
+        for point in points:
+            item = self.scene().addEllipse(QRectF(-8, -8, 16, 16), pen)
+            item.setPos(point.x-self.origin[0], self.origin[1]-point.y)
+            item.setFlag(item.GraphicsItemFlag.ItemIgnoresTransformations)
+            item.setZValue(7)
+            item.setToolTip("Extremo abierto cercano al punto investigado")
+            self.diagnostic_items.append(item)
+
     def recolor(self, analysis, selected=None):
         for face in analysis.faces:
             item = self.items_by_id[face.id]
-            color = QColor(CATEGORIES[face.material][1])
+            color = QColor(analysis.settings.pavement_color(analysis.settings.face_key(face)))
             color.setAlpha(215 if face.confirmed else 25 if face.material == "SIN ASIGNAR" else 130)
             item.setBrush(QBrush(color))
             grouped = face.shaded and bool(face.street) and face.street == getattr(self, "active_street", "")
@@ -449,7 +468,7 @@ class SettingsDialog(QDialog):
                     raise ValueError("Cada capa debe tener una única función.")
                 mapping[layer] = self.table.item(i, 1).text()
         settings = Settings(self.tol.value()/factor, self.curve.value()/factor, self.area.value(), factor, mapping,
-                            dict(self.parent().settings.pavement_names), self.parent().settings.exact_layers, deepcopy(self.parent().settings.finishes), list(self.parent().settings.streets), self.local_faces.isChecked())
+                            dict(self.parent().settings.pavement_names), self.parent().settings.exact_layers, deepcopy(self.parent().settings.finishes), list(self.parent().settings.streets), self.local_faces.isChecked(), list(self.parent().settings.recovered_faces))
         settings.validate()
         return settings, self.oda.text().strip()
 
@@ -539,6 +558,7 @@ class MainWindow(QMainWindow):
             self.mode.setItemData(self.mode.count()-1, QColor(color), Qt.ItemDataRole.DecorationRole)
         self.mode.addItem("Asignar sombreados a calle", "STREET")
         self.mode.addItem("Quitar sombreados de la calle activa", "STREET_REMOVE")
+        self.mode.addItem("Recuperar / diagnosticar recinto", "RECOVER")
         self.mode.addItem("Añadir cierre · dos puntos", "CIERRE")
         self.mode.addItem("Cerrar CONTORNO · dos puntos", "CONTORNO")
         self.mode.addItem("Inspeccionar bordillo", "CURB_INSPECT")
@@ -548,6 +568,16 @@ class MainWindow(QMainWindow):
         self.mode.addItem("Añadir bordillo desde una línea existente", "CURB_SOURCE")
         self.mode.currentIndexChanged.connect(self.change_mode)
         tl.addWidget(self.mode)
+        pavement_row = QHBoxLayout()
+        new_btn = QPushButton("Tipos de pavimento…")
+        new_btn.setObjectName("pavementCatalog")
+        new_btn.clicked.connect(self.add_finish)
+        pavement_row.addWidget(new_btn)
+        recover_btn = QPushButton("Recuperar recinto")
+        recover_btn.setToolTip("Haz clic en el hueco: recupera un recinto cerrado excluido o diagnostica sus extremos abiertos.")
+        recover_btn.clicked.connect(lambda: self.mode.setCurrentIndex(self.mode.findData("RECOVER")))
+        pavement_row.addWidget(recover_btn)
+        tl.addLayout(pavement_row)
         hint = QLabel("Clic: seleccionar o asignar\nRueda: zoom · botón derecho: desplazar\nCierres: dos clics cerca de los extremos")
         hint.setStyleSheet("color:#8fa4bf;font-size:12px")
         hint.setWordWrap(True)
@@ -657,9 +687,6 @@ class MainWindow(QMainWindow):
         names_btn = QPushButton("Nombres de pavimentos…")
         names_btn.clicked.connect(self.edit_pavement_names)
         side.addWidget(names_btn)
-        new_btn = QPushButton("Añadir tipo de pavimento…")
-        new_btn.clicked.connect(self.add_finish)
-        side.addWidget(new_btn)
         left.setMinimumWidth(340)
         left_scroll = QScrollArea()
         left_scroll.setWidgetResizable(True)
@@ -778,6 +805,7 @@ class MainWindow(QMainWindow):
         settings = deepcopy(settings or self.settings)
         if saved is None and extras is None:
             settings.streets = []
+            settings.recovered_faces = []
         extras = [] if extras is None else extras
         def action():
             drawing = load_drawing(path, settings, self.oda, document=document)
@@ -947,12 +975,14 @@ class MainWindow(QMainWindow):
                 for col, value in enumerate([str(face.id), self.settings.pavement_name(self.settings.face_key(face)), f"{self.analysis.area(face):.2f}", "✓" if face.confirmed else "·"]):
                     cell = QTableWidgetItem(value)
                     if col == 1:
-                        cell.setForeground(QColor(CATEGORIES[face.material][1]))
+                        cell.setForeground(QColor(self.settings.pavement_color(self.settings.face_key(face))))
                     self.table.setItem(row, col, cell)
             count = sum(f.confirmed and f.material != "SIN ASIGNAR" for f in self.analysis.faces)
             total = self.analysis.domain.area*self.analysis.settings.meters_per_unit**2
             limit_text = (f"Contorno verificado: {total:,.2f} m²" if self.analysis.contour_complete else
                           f"Contorno abierto · trabajo por recintos\nÁrea de recintos cerrados: {total:,.2f} m²")
+            if self.settings.recovered_faces and not self.analysis.contour_complete:
+                limit_text = f"Límite en revisión · {total:,.2f} m² de recintos"
             if self.settings.local_faces:
                 limit_text = f"Recintos locales sin recorte: {total:,.2f} m²"
             self.summary.setText(f"{len(self.analysis.faces)} recintos · {count} confirmados\n{limit_text}")
@@ -974,8 +1004,12 @@ class MainWindow(QMainWindow):
             if data.startswith("PAV_") and data not in self.settings.finishes:
                 self.mode.removeItem(i)
         for key, (name, role) in self.settings.finishes.items():
-            if self.mode.findData(key) < 0:
+            idx = self.mode.findData(key)
+            if idx < 0:
                 self.mode.addItem("Asignar · " + name, key)
+                idx = self.mode.findData(key)
+            self.mode.setItemText(idx, "Asignar · " + name)
+            self.mode.setItemData(idx, QColor(self.settings.pavement_color(key)), Qt.ItemDataRole.DecorationRole)
         self.refresh_curbs()
         self.visibility()
         self.update_inspector()
@@ -1049,37 +1083,139 @@ class MainWindow(QMainWindow):
         if self.analysis and len(self.canvas.items_by_id) == len(self.analysis.faces):
             self.canvas.recolor(self.analysis, self.selected)
 
-    def add_finish(self):
+    def register_finish(self, name, role):
         from uuid import uuid4
+        key = "PAV_" + uuid4().hex
+        candidate = deepcopy(self.settings)
+        candidate.finishes[key] = [name.strip(), role]
+        candidate.validate()
+        self.settings.finishes = candidate.finishes
+        if self.analysis:
+            self.analysis.settings.finishes = candidate.finishes
+        self.dirty = bool(self.analysis) or self.dirty
+        self.refresh()
+        self.mode.setCurrentIndex(self.mode.findData(key))
+        return key
+
+    def add_finish(self):
         dialog = QDialog(self)
-        dialog.setWindowTitle("Añadir tipo de pavimento")
-        form = QFormLayout(dialog)
+        dialog.setWindowTitle("Tipos de pavimento")
+        dialog.resize(540, 430)
+        layout = QVBoxLayout(dialog)
+        note = QLabel("Crea todos los acabados que necesites. La función base sirve para IA y bordillos; cada acabado tiene su propio nombre, color y capa DXF.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        table = QTableWidget(0, 2)
+        table.setHorizontalHeaderLabels(["Pavimento personalizado", "Función base"])
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.verticalHeader().hide()
+        layout.addWidget(table)
+        form = QFormLayout()
         name, base = QLineEdit(), QComboBox()
+        name.setObjectName("newPavementName")
         name.setMaxLength(100)
+        name.setPlaceholderText("Ej. Juegos infantiles, adoquín crema")
         for key, (label, _) in CATEGORIES.items():
             if key not in {"SIN ASIGNAR", "EXCLUIR"}:
                 base.addItem(label, key)
         form.addRow("Nombre del pavimento", name)
         form.addRow("Función para bordillos e IA", base)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        form.addRow(buttons)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        if not dialog.exec():
-            return
-        key = "PAV_" + uuid4().hex
-        candidate = deepcopy(self.settings)
-        candidate.finishes[key] = [name.text().strip(), base.currentData()]
-        try:
-            candidate.validate()
-        except ValueError as exc:
-            self.error(str(exc))
-            return
-        self.settings.finishes = candidate.finishes
-        self.dirty = bool(self.analysis) or self.dirty
-        self.refresh()
-        self.mode.setCurrentIndex(self.mode.findData(key))
-        self.statusBar().showMessage("Pavimento creado. Haz clic dentro de los recintos para asignarlo.")
+        layout.addLayout(form)
+
+        def populate(selected=None):
+            table.setRowCount(len(self.settings.finishes))
+            for row, (key, (label, role)) in enumerate(self.settings.finishes.items()):
+                item = QTableWidgetItem(label)
+                item.setData(Qt.ItemDataRole.UserRole, key)
+                item.setForeground(QColor(self.settings.pavement_color(key)))
+                table.setItem(row, 0, item)
+                table.setItem(row, 1, QTableWidgetItem(CATEGORIES[role][0]))
+                if key == selected:
+                    table.selectRow(row)
+
+        def create():
+            try:
+                key = self.register_finish(name.text(), base.currentData())
+            except ValueError as exc:
+                QMessageBox.warning(dialog, "Tipo de pavimento", str(exc))
+                return
+            populate(key)
+            name.clear()
+            name.setFocus()
+            self.statusBar().showMessage("Pavimento creado. Puedes añadir otro o cerrar el catálogo y asignarlo.")
+
+        def use_selected():
+            item = table.item(table.currentRow(), 0)
+            if item is not None:
+                self.mode.setCurrentIndex(self.mode.findData(item.data(Qt.ItemDataRole.UserRole)))
+                dialog.accept()
+
+        create_btn = QPushButton("Crear tipo de pavimento")
+        create_btn.setObjectName("primary")
+        create_btn.setAutoDefault(False)
+        create_btn.clicked.connect(create)
+        name.returnPressed.connect(create)
+        layout.addWidget(create_btn)
+        controls = QHBoxLayout()
+        use_btn = QPushButton("Asignar seleccionado")
+        use_btn.setAutoDefault(False)
+        use_btn.clicked.connect(use_selected)
+        controls.addWidget(use_btn)
+        done_btn = QPushButton("Cerrar")
+        done_btn.setAutoDefault(False)
+        done_btn.clicked.connect(dialog.accept)
+        controls.addWidget(done_btn)
+        layout.addLayout(controls)
+        table.doubleClicked.connect(lambda _: use_selected())
+        populate(self.mode.currentData())
+        name.setFocus()
+        dialog.exec()
+
+    def recover_at(self, point):
+        old = self.analysis
+        settings = deepcopy(self.settings)
+        saved = [{"key": face_key(f), "material": f.material, "confirmed": f.confirmed,
+                  "finish": f.finish, "street": f.street, "reason": f.reason} for f in old.faces]
+        def action():
+            polygon, nearby = diagnose_point(old, point)
+            if polygon is None:
+                return None, nearby
+            key = polygon_key(polygon)
+            if key not in settings.recovered_faces:
+                settings.recovered_faces.append(key)
+            result = analyze(self.drawing, settings, self.extras)
+            if not any(f.geometry.contains(point) for f in result.faces):
+                return None, []
+            restore_faces(result, saved)
+            result.curbs, result.curbs_signature = old.curbs, old.curbs_signature
+            return result, []
+        def done(payload):
+            result, nearby = payload
+            if result is None:
+                if nearby:
+                    self.show_issues.setChecked(True)
+                    self.canvas.show_diagnostic_points(nearby)
+                    gap = min(p.distance(point) for p in nearby) * self.settings.meters_per_unit
+                    message = f"No hay recinto cerrado en las capas seleccionadas. Extremo abierto más cercano a {gap:.2f} m del clic; se resaltan los cuatro más próximos."
+                else:
+                    message = "No se puede recuperar un recinto cerrado aquí. Revisa las capas seleccionadas y que todas las líneas de su borde estén presentes."
+                self.inspector.setText(message)
+                self.statusBar().showMessage(message)
+                return
+            self.settings, self.analysis = settings, result
+            face = next(f for f in result.faces if f.geometry.contains(point))
+            face.material, face.confirmed, face.reason = "SIN ASIGNAR", False, "Recinto recuperado manualmente: asigna el pavimento tras revisar el límite."
+            self.selected, self.dirty = face.id, True
+            self.history = []
+            self.curb_history = []
+            self.selected_curb = None
+            self.refresh()
+            self.table.selectRow(face.id-1)
+            self.statusBar().showMessage(f"Recinto #{face.id} recuperado · {result.area(face):.2f} m². Elige ahora su pavimento.")
+        self.busy(action, done, "Buscando recinto en todas las líneas seleccionadas…")
 
     def edit_pavement_names(self):
         dialog = QDialog(self)
@@ -1288,6 +1424,7 @@ class MainWindow(QMainWindow):
         self.closure_start = None
         self.update_street_summary()
         self.canvas.clear_snap()
+        self.canvas.clear_diagnostic()
         self.canvas.highlight_curb(None)
         removing = self.mode.currentData() == "CURB_REMOVE"
         self.remove_tool_btn.setChecked(removing)
@@ -1295,7 +1432,9 @@ class MainWindow(QMainWindow):
         if removing:
             self.show_curbs.setChecked(True)
         self.statusBar().showMessage(self.mode.currentText())
-        if removing:
+        if self.mode.currentData() == "RECOVER":
+            self.inspector.setText("Pulsa dentro del hueco para comprobar si está cerrado y recuperarlo, o señalar los extremos abiertos cercanos.")
+        elif removing:
             self.inspector.setText("QUITAR BORDILLO: el tramo bajo el cursor se resalta en rojo. Clic para quitar; Ctrl+Z para deshacer; Esc para salir.")
         elif self.mode.currentData().startswith("CURB_"):
             self.inspector.setText("Selecciona un tramo para revisar su tipo. Puedes dividirlo, quitarlo o añadir bordillos con el tipo elegido.")
@@ -1392,8 +1531,16 @@ class MainWindow(QMainWindow):
         p = Point(x, y)
         face = next((f for f in self.analysis.faces if f.geometry.covers(p)), None)
         if face is None:
-            self.statusBar().showMessage("Aquí no hay un recinto cerrado disponible. Añade cierres en sus bordes." if not self.analysis.contour_complete else
-                                        "El punto está fuera del contorno, en una exclusión o sobre una zona sin recinto.")
+            if mode == "RECOVER":
+                self.recover_at(p)
+            else:
+                self.statusBar().showMessage("No hay recinto disponible aquí. Usa «Recuperar recinto» para comprobar si está excluido o abierto.")
+            return
+        if mode == "RECOVER":
+            self.selected = face.id
+            self.table.selectRow(face.id-1)
+            self.update_inspector()
+            self.statusBar().showMessage(f"El recinto #{face.id} ya está disponible. Selecciona un pavimento para sombrearlo.")
             return
         self.selected = face.id
         if mode in {"STREET", "STREET_REMOVE"}:

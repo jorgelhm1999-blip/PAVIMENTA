@@ -369,3 +369,29 @@ def test_local_review_recovers_same_layer_annulus_outside_parcel(tmp_path):
     export_hatches(analysis, tmp_path/"corona.dxf")
     hatch, = ezdxf.readfile(tmp_path/"corona.dxf").modelspace().query("HATCH")
     assert len(hatch.paths)==2 and all(any(b for x,y,b in loop.vertices) for loop in hatch.paths)
+
+
+def test_recover_one_excluded_polygon_and_preserve_other_exclusions():
+    from pavimenta.geometry import diagnose_point
+    from pavimenta.model import polygon_key
+    d = drawing([rectangle(0,0,100,100), rectangle(10,10,20,20),
+                 rectangle(30,30,40,40)])
+    settings = Settings()
+    original = analyze(d, settings)
+    assert len(original.faces) == 1
+    poly, ends = diagnose_point(original, Point(15,15))
+    assert poly.area == pytest.approx(100) and not ends
+    settings.recovered_faces.append(polygon_key(poly))
+    recovered = analyze(d, settings)
+    assert len(recovered.faces) == 2 and not recovered.contour_complete
+    assert recovered.domain.covers(Point(15,15))
+    assert not recovered.domain.covers(Point(35,35))
+    assert sum(f.geometry.area for f in recovered.faces) == pytest.approx(recovered.domain.area)
+    assert any("recuperados manualmente" in w for w in recovered.warnings)
+
+
+def test_diagnostics_of_open_loop_do_not_invent_polygon():
+    from pavimenta.geometry import diagnose_point
+    a = analyze(drawing([tagged([(0,0),(10,0),(10,10),(0,10),(0,1)],"ACERA")]), Settings())
+    polygon, ends = diagnose_point(a, Point(5,5))
+    assert polygon is None and len(ends) == 2

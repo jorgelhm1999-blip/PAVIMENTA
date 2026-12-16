@@ -6,10 +6,9 @@ import os
 from pathlib import Path
 import tempfile
 
-from shapely import normalize
 from shapely.geometry import LineString
 
-from .model import Settings, SourceLine, CATEGORIES
+from .model import Settings, SourceLine, CATEGORIES, polygon_key
 from .curbs import Curb, CURB_TYPES
 
 
@@ -28,7 +27,7 @@ def file_hash(path):
 
 
 def face_key(face):
-    return hashlib.sha256(normalize(face.geometry).wkb).hexdigest()
+    return polygon_key(face.geometry)
 
 
 def save_project(destination, source, analysis, extra_lines):

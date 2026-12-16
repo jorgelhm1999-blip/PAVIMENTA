@@ -456,3 +456,84 @@ def test_street_mask_hole_remove_and_rename(tmp_path, monkeypatch):
     assert not w.canvas.street_masks[ring.id].isVisible()
     w.dirty=False
     w.close()
+
+
+def test_catalogue_multiple_finishes_on_real_drawing(tmp_path):
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QLineEdit, QPushButton, QDialog
+    from pavimenta.project import save_project, read_project, restore_faces
+    from pavimenta.cad import export_hatches
+    app=QApplication.instance() or QApplication([])
+    w=MainWindow()
+    source=tmp_path/"source.dxf"
+    open_limit_dxf(source)
+    w.load(source)
+    wait_for_worker(w,app)
+    def create_three():
+        dialog = w.findChild(QDialog)
+        name = dialog.findChild(QLineEdit, "newPavementName")
+        btn = dialog.findChild(QPushButton, "primary")
+        for value in ("Juegos infantiles", "Loseta hidráulica", "Adoquín crema"):
+            name.setText(value)
+            btn.click()
+        dialog.accept()
+    QTimer.singleShot(0, create_three)
+    w.add_finish()
+    assert len(w.settings.finishes) == 3
+    keys = list(w.settings.finishes)
+    assert len(set(w.settings.pavement_color(k) for k in keys)) == 3
+    assert all(w.mode.findData(k) >= 0 for k in keys)
+    for face, key in zip(w.analysis.faces, keys):
+        w.mode.setCurrentIndex(w.mode.findData(key))
+        p = face.geometry.representative_point()
+        w.canvas_click(p.x,p.y)
+        assert face.finish == key and face.shaded
+    save_project(tmp_path/"p.json",source,w.analysis,[])
+    _,settings,_,saved = read_project(tmp_path/"p.json")
+    restored = analyze(w.drawing,settings)
+    restore_faces(restored,saved)
+    assert list(settings.finishes) == keys
+    assert [f.finish for f in restored.faces] == keys[:2]
+    export_hatches(restored,tmp_path/"out.dxf")
+    doc=ezdxf.readfile(tmp_path/"out.dxf")
+    assert {e.dxf.layer for e in doc.modelspace().query("HATCH")} == {"PAV_SOMB_JUEGOS_INFANTILES", "PAV_SOMB_LOSETA_HIDRAULICA"}
+    assert doc.layers.get("PAV_SOMB_JUEGOS_INFANTILES").rgb != doc.layers.get("PAV_SOMB_LOSETA_HIDRAULICA").rgb
+    w.dirty=False
+    w.close()
+
+
+def test_recover_click_keeps_reviewed_faces_and_project(tmp_path):
+    from shapely.geometry import Point
+    from pavimenta.project import save_project, read_project, restore_faces
+    app=QApplication.instance() or QApplication([])
+    w=MainWindow()
+    source=tmp_path/"source.dxf"
+    doc=ezdxf.new()
+    doc.units=6
+    m=doc.modelspace()
+    for x,y,size in ((0,0,100),(10,10,10),(30,30,10)):
+        m.add_lwpolyline([(x,y),(x+size,y),(x+size,y+size),(x,y+size)],close=True,
+                         dxfattribs={"layer":"CONTORNO_LIN"})
+    doc.saveas(source)
+    w.load(source)
+    wait_for_worker(w,app)
+    w.mode.setCurrentIndex(w.mode.findData("ACERA"))
+    w.canvas_click(5,5)
+    w.mode.setCurrentIndex(w.mode.findData("RECOVER"))
+    w.canvas_click(15,15)
+    wait_for_worker(w,app)
+    assert len(w.analysis.faces)==2
+    assert next(f for f in w.analysis.faces if f.geometry.covers(Point(5,5))).shaded
+    assert not w.analysis.domain.covers(Point(35,35))
+    recovered = next(f for f in w.analysis.faces if f.geometry.covers(Point(15,15)))
+    assert not recovered.confirmed
+    w.mode.setCurrentIndex(w.mode.findData("ISLETA"))
+    w.canvas_click(15,15)
+    assert recovered.shaded
+    save_project(tmp_path/"p.json",source,w.analysis,[])
+    _,settings,_,saved=read_project(tmp_path/"p.json")
+    restored=analyze(w.drawing,settings)
+    restore_faces(restored,saved)
+    assert len(restored.faces)==2 and all(f.shaded for f in restored.faces)
+    w.dirty=False
+    w.close()

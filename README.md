@@ -1,12 +1,12 @@
-# PAVIMENTA V13
+# PAVIMENTA V14
 
 Beta de escritorio para Windows que delimita y sombrea pavimentos de proyectos de urbanización a partir de capas normalizadas de un DXF/DWG.
 
-**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V13_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
+**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V14_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
 
 **Corregido en V3:** un contorno global abierto ya no bloquea la asignación de una isleta u otro recinto cerrado. Solo se marcan los extremos abiertos con círculos rojos. La capa de aparcamiento predeterminada es `APARCAM_LIN` (se sigue aceptando `APARCAMIENTO_LIN` para compatibilidad).
 
-La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V13.dxf** para comprobar la asignación sin cerrar todo el límite.
+La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V14.dxf** para comprobar la asignación sin cerrar todo el límite.
 
 **V4:** todos los HATCH exportados tienen color **Por capa (BYLAYER)**, tanto sólidos como con patrón. Mantienen los colores de las capas PAV_SOMB_*; cambiar el color de una capa en AutoCAD actualiza sus sombreados.
 
@@ -137,10 +137,12 @@ Estos modelos reciben imágenes y devuelven texto estructurado JSON. La salida T
 
 Al abrir un CAD, selecciona las capas reales y asigna una función a cada una. Varias capas pueden compartir función. Ignorar excluye la capa del análisis. La selección se guarda en el proyecto.
 
-Añadir tipo de pavimento… crea un acabado con su propia capa y una función para bordillos. Los números de los recintos sombreados se exportan como texto en PAV_NODOS_TXT.
+Tipos de pavimento… permite crear acabados con su propia capa y una función para bordillos. Los números de los recintos sombreados se exportan como texto en PAV_NODOS_TXT.
 
 V11: los límites de sombreados conservan arcos circulares de origen en tramos reconocidos. El análisis y las mediciones siguen usando la tolerancia de discretización. Se propone la corona de acera incluso con contorno general abierto.
 
 Calles: crea una calle con nombre y pulsa los sombreados confirmados para asignarlos. «Sin calle» quita la asignación. El CSV incluye Calle y el DXF agrupa los sombreados por calle.
 
 En Calles, la trama diagonal muestra los sombreados de la calle activa. «Quitar de esta calle» desasigna por clic y «Cambiar nombre…» conserva los grupos y las mediciones. La trama solo se ve en pantalla.
+
+V14: «Tipos de pavimento…», junto a la herramienta activa, permite crear varios acabados en el mismo catálogo, con colores y capas DXF independientes. «Recuperar recinto» comprueba el hueco al hacer clic: si está cerrado pero excluido, lo incorpora individualmente; si no está cerrado, indica los extremos abiertos cercanos. Guarda el proyecto para conservar los recintos recuperados.

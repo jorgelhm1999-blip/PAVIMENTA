@@ -1,4 +1,6 @@
 from dataclasses import dataclass, field
+from hashlib import sha256
+from shapely import normalize
 from pathlib import Path
 from shapely.geometry import LineString, Polygon
 
@@ -41,6 +43,14 @@ class Settings:
 
     streets: list = field(default_factory=list)
     local_faces: bool = False
+    recovered_faces: list = field(default_factory=list)  # keys of explicitly recovered closed polygons
+
+    def pavement_color(self, key):
+        if key in self.finishes:
+            colors = ("#4ebbdc", "#e593c3", "#f0d760", "#48b6a1", "#bd88ef", "#eb985c",
+                      "#8aafe8", "#c5e488", "#dc7891", "#80d9cc", "#a695d0", "#b9a17c")
+            return colors[list(self.finishes).index(key) % len(colors)]
+        return CATEGORIES[key][1]
 
     def face_key(self, face):
         entry = self.finishes.get(face.finish)
@@ -74,6 +84,10 @@ class Settings:
         if category in self.finishes:
             return self.finishes[category][0]
         return self.pavement_names.get(category, CATEGORIES[category][0]).strip()
+
+
+def polygon_key(geometry):
+    return sha256(normalize(geometry).wkb).hexdigest()
 
 
 @dataclass

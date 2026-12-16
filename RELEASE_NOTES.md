@@ -1,5 +1,4 @@
-V13 · Revisión de calles
+V14 · Catálogo de pavimentos y recuperación de recintos
 
-- Trama diagonal de vista previa sobre los sombreados que pertenecen a la calle activa. Respeta las isletas y huecos.
-- «Quitar de esta calle» permite desasignar por clic sin borrar el pavimento.
-- «Cambiar nombre…» conserva los sombreados asignados y actualiza el nombre para el proyecto, CSV y grupo DXF. Se puede deshacer con Ctrl+Z.
+- Catálogo accesible junto a la asignación: crea varios tipos de pavimento seguidos, consulta los existentes y elige cuál asignar. Los tipos personalizados tienen colores de identificación y capas DXF propias; se conservan en el proyecto.
+- Herramienta Recuperar recinto: clic en el hueco para recuperar individualmente un recinto cerrado excluido por el límite o señalar los extremos abiertos más cercanos cuando no hay un recinto cerrado. Mantiene las otras asignaciones y no incorpora automáticamente el resto de parcelas.
