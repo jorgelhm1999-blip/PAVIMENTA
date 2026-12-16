@@ -144,7 +144,7 @@ def test_curb_select_split_remove_undo_and_save_roundtrip(tmp_path):
     app = QApplication.instance() or QApplication([])
     source = tmp_path/'curbs.dxf'
     create_demo(source)
-    window = MainWindow()
+    window = MainWindow(enable_curbs=True)
     window.source = source
     window.drawing = load_drawing(source, window.settings)
     window.analysis = analyze(window.drawing, window.settings)
@@ -251,7 +251,7 @@ def test_direct_eraser_hover_click_visibility_no_stale_selection_and_keyboard_un
     source = tmp_path/'eraser.dxf'
     create_demo(source)
     original_bytes = source.read_bytes()
-    window = MainWindow()
+    window = MainWindow(enable_curbs=True)
     window.source = source
     window.drawing = load_drawing(source, window.settings)
     window.analysis = analyze(window.drawing, window.settings)
@@ -317,7 +317,7 @@ def test_manual_curb_can_be_erased_saved_and_regenerated_without_returning(tmp_p
     app = QApplication.instance() or QApplication([])
     source = tmp_path/'manual_curb.dxf'
     create_demo(source)
-    window = MainWindow()
+    window = MainWindow(enable_curbs=True)
     window.source = source
     window.drawing = load_drawing(source, window.settings)
     window.analysis = analyze(window.drawing, window.settings)
@@ -535,5 +535,57 @@ def test_recover_click_keeps_reviewed_faces_and_project(tmp_path):
     restored=analyze(w.drawing,settings)
     restore_faces(restored,saved)
     assert len(restored.faces)==2 and all(f.shaded for f in restored.faces)
+    w.dirty=False
+    w.close()
+
+
+def test_section_editor_layer_order_switch_and_cancel(tmp_path):
+    from pavimenta.sections_ui import SectionsDialog, MeasurementsDialog
+    from pavimenta.sections import measure
+    from pavimenta.curbs import generate
+    from PySide6.QtWidgets import QTabWidget, QTableWidgetItem
+    app = QApplication.instance() or QApplication([])
+    w = MainWindow()
+    source = tmp_path/"source.dxf"
+    create_demo(source)
+    w.load(source)
+    wait_for_worker(w,app)
+    for f in w.analysis.faces:
+        f.confirmed = True
+    generate(w.analysis)
+    w.refresh()
+    assert w.analysis.curbs  # old data kept, but not visible in this version
+    assert not w.canvas.curb_items and w.mode.findData("CURB_INSPECT")==-1
+    assert all("Bordillos" != t.tabText(i) for t in w.findChildren(QTabWidget) for i in range(t.count()))
+    tabs = w.findChild(QTabWidget)
+    tabs.setCurrentIndex(1)
+    assert w.mode.currentData()=="STREET"
+    custom = w.register_finish("Juegos infantiles", "ACERA")
+    dialog = SectionsDialog(w.settings, w.analysis, w, "CALZADA")
+    dialog.set_rows([("AC-16", "0,05"), ("Zahorra", "0,20"), ("Hormigón", "0,25")], 2)
+    dialog.subgrade.setCurrentIndex(dialog.subgrade.findData("E2"))
+    dialog.move_layer(-1)
+    assert [n for n,_ in dialog.read_rows()]==["AC-16","Hormigón","Zahorra"]
+    dialog.duplicate_layer()
+    assert dialog.table.rowCount()==4
+    dialog.remove_layer()
+    assert dialog.table.rowCount()==3
+    dialog.pavement.setCurrentIndex(dialog.pavement.findData(custom))
+    dialog.set_rows([("Caucho", "0.04"), ("Hormigón", "0.12")])
+    dialog.subgrade.setCurrentIndex(dialog.subgrade.findData("E3"))
+    dialog.accept()
+    assert dialog.sections["CALZADA"]["layers"][1]["material"]=="Hormigón"
+    assert dialog.sections[custom]["subgrade"]=="E3"
+    assert w.settings.sections=={}  # dialog works on a copy
+    w.settings.sections = w.analysis.settings.sections = dialog.sections
+    road = next(f for f in w.analysis.faces if f.material=="CALZADA")
+    assert measure(w.analysis).volume==pytest.approx(w.analysis.area(road)*.50)
+    dialog2 = SectionsDialog(w.settings,w.analysis,w,"CALZADA")
+    dialog2.clear_section()
+    dialog2.reject()
+    assert "CALZADA" in w.settings.sections
+    review = MeasurementsDialog(w.analysis,w)
+    assert review.measurements.missing_area>0
+    review.close()
     w.dirty=False
     w.close()

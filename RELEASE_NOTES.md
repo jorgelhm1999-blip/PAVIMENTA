@@ -1,4 +1,6 @@
-V14 · Catálogo de pavimentos y recuperación de recintos
+V15 · Secciones constructivas y mediciones
 
-- Catálogo accesible junto a la asignación: crea varios tipos de pavimento seguidos, consulta los existentes y elige cuál asignar. Los tipos personalizados tienen colores de identificación y capas DXF propias; se conservan en el proyecto.
-- Herramienta Recuperar recinto: clic en el hueco para recuperar individualmente un recinto cerrado excluido por el límite o señalar los extremos abiertos más cercanos cuando no hay un recinto cerrado. Mantiene las otras asignaciones y no incorpora automáticamente el resto de parcelas.
+- Editor visual de secciones por pavimento base o personalizado: material libre, espesor en metros, tantas capas como se necesiten, y explanada E1/E2/E3 al final. Permite insertar, duplicar, eliminar y reordenar capas.
+- Mediciones de superficies y volúmenes teóricos por calle, pavimento, capa y material. La explanada se cuantifica en m²; las capas con espesor en m³. Los recintos sin sección quedan identificados, sin volumen ficticio.
+- Consulta y exportación independiente de mediciones a CSV para Excel; secciones guardadas en el proyecto. También se incluyen en la exportación CAD y en el CSV de recintos.
+- Interfaz y exportación centradas en pavimentos. Se mantienen los datos históricos de los proyectos anteriores. La agrupación CAD por calles es opcional, desactivada por defecto.

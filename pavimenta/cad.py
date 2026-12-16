@@ -225,7 +225,7 @@ def load_drawing(path, settings, oda_path="", document=None):
     return Drawing(Path(path).resolve(), lines, list(dict.fromkeys(warnings)), layers, units)
 
 
-def export_hatches(analysis, destination, source=None, oda_path="", include_unreviewed=False, pattern="SOLID", scale=1.0, angle=45.0, include_curbs=True):
+def export_hatches(analysis, destination, source=None, oda_path="", include_unreviewed=False, pattern="SOLID", scale=1.0, angle=45.0, include_curbs=True, include_street_groups=True):
     """Overlay by default: safe to insert at 0,0,0 in the untouched Civil 3D file."""
     destination = Path(destination).resolve()
     if destination.suffix.lower() not in {".dxf", ".dwg"}:
@@ -264,7 +264,7 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
         # add_hatch's color argument overrides dxfattribs["color"]. Its default
         # is ACI 7 (white/black), so BYLAYER must be passed explicitly here.
         hatch = msp.add_hatch(color=256, dxfattribs={"layer": "PAV_SOMB_" + suffix, "hatch_style": 0})
-        if face.street and face.shaded:
+        if include_street_groups and face.street and face.shaded:
             street_hatches.setdefault(face.street, []).append(hatch)
         if pattern != "SOLID":
             hatch.set_pattern_fill(pattern, color=256, angle=angle, scale=scale)

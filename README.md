@@ -1,12 +1,12 @@
-# PAVIMENTA V14
+# PAVIMENTA V15
 
 Beta de escritorio para Windows que delimita y sombrea pavimentos de proyectos de urbanización a partir de capas normalizadas de un DXF/DWG.
 
-**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V14_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
+**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V15_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
 
 **Corregido en V3:** un contorno global abierto ya no bloquea la asignación de una isleta u otro recinto cerrado. Solo se marcan los extremos abiertos con círculos rojos. La capa de aparcamiento predeterminada es `APARCAM_LIN` (se sigue aceptando `APARCAMIENTO_LIN` para compatibilidad).
 
-La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V14.dxf** para comprobar la asignación sin cerrar todo el límite.
+La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V15.dxf** para comprobar la asignación sin cerrar todo el límite.
 
 **V4:** todos los HATCH exportados tienen color **Por capa (BYLAYER)**, tanto sólidos como con patrón. Mantienen los colores de las capas PAV_SOMB_*; cambiar el color de una capa en AutoCAD actualiza sus sombreados.
 
@@ -39,32 +39,17 @@ En la glorieta sintética incluida, desde el centro: **ISLETA → anillo ACERA �
 
 **Guardar proyecto** conserva asignaciones, ajustes y cierres en `.pavimenta.json`. Mantener el CAD junto al proyecto en su ubicación relativa. Si cambia su contenido, se impide aplicar asignaciones antiguas a geometrías nuevas; debe recalcularse abriéndolo como CAD nuevo. Al añadir cierres, solo se recuperan asignaciones cuya geometría no cambió.
 
-## Bordillos, extremos y nombres (V8)
+## Secciones constructivas y mediciones (V15)
 
-Después de revisar los pavimentos, abre la pestaña **Bordillos** y pulsa **Generar / actualizar bordillos**. La propuesta utiliza la función interna de los recintos, no el nombre de su acabado ni toda una capa indiscriminadamente.
+1. Pulsa **Secciones constructivas…** y selecciona cualquier pavimento base o personalizado.
+2. Añade tantas capas como necesites, ordenadas desde la superficie hacia abajo. Introduce el nombre del material y su espesor en **metros** (por ejemplo, 0,05 para 5 cm). Puedes duplicar, eliminar y reordenar filas. La vista gráfica muestra los espesores relativos.
+3. Selecciona la explanada compactada E1, E2 o E3 de esa sección y guarda. La explanada se mide en m²: su categoría no determina un espesor. Si hay una capa de suelo tratado o seleccionado de espesor definido, añádela explícitamente.
+4. Abre **Mediciones m² / m³**. Se muestran superficies por calle y pavimento, desglose de capas y totales por material tanto del proyecto como por calle. Cada volumen es el área horizontal confirmada multiplicada por el espesor de la capa. No se asigna volumen a recintos sin sección ni a los no confirmados o excluidos.
+5. Exporta los tres informes CSV para Excel, con o sin CAD. El CSV general del dibujo incorpora también el espesor total, volumen y explanada por recinto.
 
-| Encuentro | Propuesta |
-| --- | --- |
-| Acera–calzada | III |
-| Acera–aparcamiento | III |
-| Mediana–calzada | III |
-| Carril bici–acera | VI |
-| Calzada–aparcamiento | IV |
-| CONTORNO en contacto con acera (trasdós) | IV |
-| Perímetro de isleta circular (revisar como glorieta) | VI |
+Los proyectos guardan las secciones y sus tipos de explanada. Un CAD nuevo comienza sin secciones de otro proyecto; los proyectos anteriores se pueden abrir y completar. El volumen es teórico de capas colocadas de espesor uniforme, sin factores de compactación, mermas o correcciones por pendientes. Las superficies se calculan en planta.
 
-Las divisiones interiores de parcelas en CONTORNO_LIN, sin contacto con una acera, no generan bordillo. Una isleta circular es solo una candidata a glorieta; la propuesta necesita revisión. No se asignan automáticamente tipos II ni IX-A/B/C, ni se convierten los pasos elevados en pasos rebajados.
-
-- Selecciona un bordillo en el plano o en la tabla. El tramo se resalta. **Aplicar tipo** cambia y confirma su tipo; **Quitar seleccionado** lo descarta y lo marca tachado en la tabla. La casilla **Quitados** permite verlo y recuperarlo con **Aplicar tipo**.
-- **Quitar bordillo · clic en dibujo** activa una herramienta persistente: el botón queda marcado y el tramo bajo el cursor se resalta en rojo antes de pulsar. Cada clic quita únicamente el tramo resaltado; no hace falta seleccionarlo y volver al panel. La tolerancia de selección es de 14 píxeles, independiente del zoom. El bordillo desaparece (salvo que actives **Quitados**, que lo muestra gris y punteado). La línea del CAD de origen se conserva; el tramo quitado no se exporta ni vuelve al regenerar. **Ctrl+Z** o **Deshacer edición de bordillos** recupera el último cambio; **Esc** sale de la herramienta y **Supr** quita el bordillo seleccionado. Un clic en vacío no modifica la selección anterior.
-- **Dividir tramo en el dibujo** corta en el punto pulsado, conservando el trazado curvo discretizado. Después puedes eliminar o reasignar solo una parte.
-- **Añadir desde línea existente** incorpora la geometría de una línea de origen con el tipo elegido; **Añadir tramo · dos puntos** permite trazar una recta con ajuste a extremos/líneas. **Deshacer edición de bordillos** revierte la última operación de bordillos.
-- Confirma individualmente o con **Confirmar todos los bordillos…**. Al exportar se incluyen únicamente los activos confirmados, en `BORDILLO_II`, `BORDILLO_III`, `BORDILLO_IV`, `BORDILLO_VI`, `BORDILLO_IX-A`, `BORDILLO_IX-B` y `BORDILLO_IX-C`, según los tipos usados, con color Por capa. El informe `*_bordillos.csv` recoge longitudes en metros y estado de todos los tramos.
-- La regeneración conserva las decisiones manuales, incluso supresiones y divisiones. Si cambias los pavimentos o los cierres, actualiza los bordillos y revisa también las decisiones manuales conservadas antes de exportar. Puedes desmarcar **Incluir bordillos confirmados** para exportar solo pavimentos.
-- Los cierres y el trazado de dos puntos muestran un marcador verde de extremo (azul para proyección sobre línea), con un radio de captura de 10 píxeles independiente del zoom. Se priorizan extremos incluso si otra línea pasa más cerca. Un segmento provisional muestra el cierre antes del segundo clic.
-- **Nombres de pavimentos…** cambia los nombres de los acabados sin alterar sus funciones internas: `ACERA → Loseta hidráulica`, `MEDIANA → Adoquín color crema`. La IA y los bordillos siguen utilizando ACERA/MEDIANA. El nombre aparece en la tabla, herramientas, CSV y capas de salida. Las capas sustituyen acentos y caracteres CAD no válidos; las posibles colisiones de nombres se distinguen automáticamente.
-
-**Guardar proyecto** conserva también los nombres, tipos, confirmaciones, supresiones y divisiones de bordillos. Los proyectos V1–V6 continúan siendo compatibles.
+Los cierres muestran el extremo de captura en verde (azul para proyección sobre una línea) y la vista previa del segmento. Radio de captura: 10 píxeles. **Nombres de pavimentos…** modifica nombres sin alterar su función interna para IA. Los tipos personalizados tienen capas independientes.
 
 ## IA opcional en V5 · EXE + clave propia de Gemini
 
@@ -89,7 +74,7 @@ Referencias de implementación: [GenerateContent REST](https://ai.google.dev/api
 
 DXF funciona sin conversor. Para DWG se necesita [ODA File Converter](https://www.opendesign.com/guestfiles/oda_file_converter) instalado por el usuario; se detecta en `Program Files/ODA` o se selecciona su ejecutable desde Ajustes. No se distribuye ODA ni se necesita una clave API.
 
-Se trabaja sobre líneas, arcos, círculos, elipses, splines y polilíneas del espacio modelo, incluidos bloques insertados. Las XREF no vinculadas se avisan y deben incorporarse/exportarse; los objetos proxy de Civil 3D no se interpretan. La salida contiene los sombreados, límites y bordillos confirmados, para incorporarlos al original conservando sus objetos y estilos.
+Se trabaja sobre líneas, arcos, círculos, elipses, splines y polilíneas del espacio modelo, incluidos bloques insertados. Las XREF no vinculadas se avisan y deben incorporarse/exportarse; los objetos proxy de Civil 3D no se interpretan. La salida contiene los sombreados y límites confirmados, para incorporarlos al original conservando sus objetos y estilos.
 
 ## Limitaciones que conviene probar en esta beta
 
@@ -137,11 +122,11 @@ Estos modelos reciben imágenes y devuelven texto estructurado JSON. La salida T
 
 Al abrir un CAD, selecciona las capas reales y asigna una función a cada una. Varias capas pueden compartir función. Ignorar excluye la capa del análisis. La selección se guarda en el proyecto.
 
-Tipos de pavimento… permite crear acabados con su propia capa y una función para bordillos. Los números de los recintos sombreados se exportan como texto en PAV_NODOS_TXT.
+Tipos de pavimento… permite crear acabados con su propia capa y una función para IA. Los números de los recintos sombreados se exportan como texto en PAV_NODOS_TXT.
 
 V11: los límites de sombreados conservan arcos circulares de origen en tramos reconocidos. El análisis y las mediciones siguen usando la tolerancia de discretización. Se propone la corona de acera incluso con contorno general abierto.
 
-Calles: crea una calle con nombre y pulsa los sombreados confirmados para asignarlos. «Sin calle» quita la asignación. El CSV incluye Calle y el DXF agrupa los sombreados por calle.
+Calles: crea una calle con nombre y pulsa los sombreados confirmados para asignarlos. «Sin calle» quita la asignación. El CSV incluye Calle. En la exportación, puedes marcar «Agrupar sombreados por calles en CAD» (por defecto desactivado).
 
 En Calles, la trama diagonal muestra los sombreados de la calle activa. «Quitar de esta calle» desasigna por clic y «Cambiar nombre…» conserva los grupos y las mediciones. La trama solo se ve en pantalla.
 

@@ -44,6 +44,10 @@ class Settings:
     streets: list = field(default_factory=list)
     local_faces: bool = False
     recovered_faces: list = field(default_factory=list)  # keys of explicitly recovered closed polygons
+    sections: dict = field(default_factory=dict)  # pavement key -> layers and compacted subgrade
+
+    def pavement_keys(self):
+        return [k for k in CATEGORIES if k not in {"SIN ASIGNAR", "EXCLUIR"}] + list(self.finishes)
 
     def pavement_color(self, key):
         if key in self.finishes:
@@ -79,6 +83,14 @@ class Settings:
             names.append(name.strip().casefold())
         if len(set(names)) != len(names):
             raise ValueError("Cada pavimento debe tener un nombre distinto.")
+
+        from .sections import validate_section
+        if not isinstance(self.sections, dict):
+            raise ValueError("Catálogo de secciones no válido.")
+        for key, section in self.sections.items():
+            if key not in self.pavement_keys():
+                raise ValueError("Una sección tiene un tipo de pavimento desconocido.")
+            validate_section(section)
 
     def pavement_name(self, category):
         if category in self.finishes:

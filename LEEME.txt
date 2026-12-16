@@ -1,4 +1,4 @@
-PAVIMENTA V14 · BETA PARA WINDOWS 10/11, 64 BITS
+PAVIMENTA V15 · BETA PARA WINDOWS 10/11, 64 BITS
 
 1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
    No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
@@ -65,7 +65,7 @@ Se pueden cambiar los nombres desde Ajustes. Se ignoran mayúsculas,
 espacios sobrantes y prefijos de referencia externa «XREF|» en los nombres.
 
 COMPROBACIÓN RÁPIDA DE V3
-Abre Ejemplos/Glorieta_contorno_abierto_V14.dxf. Aunque el límite esté
+Abre Ejemplos/Glorieta_contorno_abierto_V15.dxf. Aunque el límite esté
 abierto, elige «Asignar · Isleta» y pulsa en el círculo central: se sombrea.
 APARCAMIENTO_LIN sigue funcionando como alias de APARCAM_LIN.
 Con contorno abierto, la exportación avisa de que el límite global no se
@@ -113,49 +113,30 @@ Configurar IA permite activar/desactivar los respaldos gemini-3.8-flash y gemini
 
 Estos modelos reciben imágenes y devuelven texto estructurado JSON. La salida Text es la adecuada: los sombreados los crea el motor CAD, no un generador de imágenes. Referencias: https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash y https://ai.google.dev/gemini-api/docs/models/gemini-3.6-flash
 
-NOVEDADES V7: BORDILLOS, EXTREMOS Y NOMBRES
-1. Revisa primero los pavimentos y abre la pestaña Bordillos.
-2. Generar / actualizar bordillos propone III, IV y VI según los encuentros.
-   CONTORNO solo genera trasdós donde toca una acera, sin copiar todas las
-   divisiones interiores de parcelas. Las isletas circulares se proponen
-   como glorietas y necesitan revisión.
-3. Selecciona tramos, aplica tipos II/III/IV/VI/IX-A/IX-B/IX-C, marca
-   Quitar seleccionado o divide por el punto del dibujo que quieras corregir.
-   Quitados permite volver a ver y recuperar los descartados.
-4. Puedes añadir bordillos desde una línea existente o con dos puntos.
-   Deshacer edición de bordillos revierte las correcciones de bordillos.
-5. Confirma los revisados. La salida contiene solo los activos confirmados
-   en capas BORDILLO_* y un CSV adicional de longitudes por tramo.
-6. Si cambias pavimentos o cierres, actualiza los bordillos. Se conservan
-   las correcciones manuales, que también debes comprobar tras el cambio.
-7. Los cierres muestran el extremo de captura en verde y una previsualización
-   del segmento. Radio de captura: 10 píxeles, independiente del zoom.
-8. Nombres de pavimentos permite llamar a una Acera Loseta hidráulica, etc.
-   La función interna para IA y bordillos no cambia. El nombre se utiliza
-   en la interfaz, el CSV y las capas PAV_SOMB_*/PAV_LIM_*.
-9. Guardar proyecto conserva también nombres y revisión de bordillos.
-   Se abren los proyectos de versiones anteriores.
+NOVEDADES V15: SECCIONES CONSTRUCTIVAS Y MEDICIONES
+1. Pulsa Secciones constructivas y elige un pavimento base o personalizado.
+2. Añade, duplica, elimina o reordena capas. Nombre de material y espesor
+   en metros (0,05 = 5 cm). La vista muestra las proporciones de la sección.
+3. Elige E1, E2 o E3 para la explanada de esa sección. Su medición es en m²;
+   si hay una capa de espesor concreto, introdúcela como material.
+4. Guarda las secciones y el proyecto. Cada proyecto define las suyas.
+5. Mediciones m² / m³ muestra capas, cantidades por calle y totales por
+   material. Exporta los tres informes CSV o inclúyelos al exportar CAD.
+   Solo se miden recintos confirmados; sin sección, el volumen queda vacío.
+6. Volumen teórico = superficie horizontal × espesor. No se aplican mermas,
+   coeficientes de compactación ni correcciones por pendientes.
 
-NOVEDADES V8: NUEVOS ENCUENTROS Y BORRADO DIRECTO
-- Mediana-calzada: bordillo III. Carril bici-acera: bordillo VI.
-- Quitar bordillo · clic en dibujo activa el borrado directo. El botón
-  queda marcado y el tramo bajo el cursor se resalta en rojo antes del clic.
-- Clic para quitar; Ctrl+Z para recuperar; Esc para salir; Supr para quitar
-  el seleccionado. También existe Quitar seleccionado en el panel.
-- Cada supresión se indica en pantalla y en la tabla (fila tachada).
-  Quitados muestra los descartados en gris y punteado para recuperarlos.
-- El borde del CAD original permanece; desaparece el bordillo añadido
-  y deja de exportarse. La supresión se conserva al guardar y regenerar.
-- Para aplicar los nuevos encuentros a un proyecto guardado, pulsa
-  Generar / actualizar bordillos. Se respetan las correcciones manuales.
+Los cierres muestran el extremo de captura (verde o azul) y una vista
+previa del segmento. Nombres de pavimentos permite cambiar el nombre
+visible conservando la función para IA. Se abren los proyectos anteriores.
 
 Al abrir un CAD, selecciona las capas reales y asigna una función a cada una. Varias capas pueden compartir función. Ignorar excluye la capa del análisis. La selección se guarda en el proyecto.
 
-Tipos de pavimento… permite crear acabados con su propia capa y una función para bordillos. Los números de los recintos sombreados se exportan como texto en PAV_NODOS_TXT.
+Tipos de pavimento… permite crear acabados con su propia capa y una función para IA. Los números de los recintos sombreados se exportan como texto en PAV_NODOS_TXT.
 
 V11: los límites de sombreados conservan arcos circulares de origen en tramos reconocidos. El análisis y las mediciones siguen usando la tolerancia de discretización. Se propone la corona de acera incluso con contorno general abierto.
 
-Calles: crea una calle con nombre y pulsa los sombreados confirmados para asignarlos. «Sin calle» quita la asignación. El CSV incluye Calle y el DXF agrupa los sombreados por calle.
+Calles: crea una calle con nombre y pulsa los sombreados confirmados para asignarlos. «Sin calle» quita la asignación. El CSV incluye Calle. Agrupar sombreados por calles en CAD es opcional, desactivado por defecto.
 
 En Calles, la trama diagonal muestra los sombreados de la calle activa. «Quitar de esta calle» desasigna por clic y «Cambiar nombre…» conserva los grupos y las mediciones. La trama solo se ve en pantalla.
 

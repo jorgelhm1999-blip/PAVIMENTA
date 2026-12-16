@@ -31,6 +31,8 @@ from . import ai
 from .credentials import protect_key,unprotect_key
 from . import curbs
 from .snapping import SnapIndex
+from .sections import measure, total_thickness, report_paths, write_reports
+from .sections_ui import SectionsDialog, MeasurementsDialog
 
 
 STYLE = """
@@ -266,7 +268,6 @@ class Canvas(QGraphicsView):
             item.setZValue(4)
             self.issue_items.append(item)
         self.recolor(analysis)
-        self.render_curbs(getattr(analysis, "curbs", []))
         bounds = self.scene().itemsBoundingRect()
         self.scene().setSceneRect(bounds.adjusted(-bounds.width()*.04, -bounds.height()*.04, bounds.width()*.04, bounds.height()*.04))
         if fit:
@@ -468,15 +469,17 @@ class SettingsDialog(QDialog):
                     raise ValueError("Cada capa debe tener una única función.")
                 mapping[layer] = self.table.item(i, 1).text()
         settings = Settings(self.tol.value()/factor, self.curve.value()/factor, self.area.value(), factor, mapping,
-                            dict(self.parent().settings.pavement_names), self.parent().settings.exact_layers, deepcopy(self.parent().settings.finishes), list(self.parent().settings.streets), self.local_faces.isChecked(), list(self.parent().settings.recovered_faces))
+                            dict(self.parent().settings.pavement_names), self.parent().settings.exact_layers, deepcopy(self.parent().settings.finishes), list(self.parent().settings.streets), self.local_faces.isChecked(), list(self.parent().settings.recovered_faces), deepcopy(self.parent().settings.sections))
         settings.validate()
         return settings, self.oda.text().strip()
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, enable_curbs=False):
         super().__init__()
-        self.setWindowTitle(f"PAVIMENTA {__version__} · Pavimentos y bordillos")
+        # Legacy functionality remains available to regression tests only.
+        self.curbs_enabled = enable_curbs
+        self.setWindowTitle(f"PAVIMENTA {__version__} · Pavimentos y mediciones")
         self.setWindowIcon(app_icon())
         self.resize(1380, 900)
         self.settings = Settings()
@@ -523,7 +526,7 @@ class MainWindow(QMainWindow):
         self.export_btn.clicked.connect(self.export)
         header.addWidget(self.export_btn)
         root.addLayout(header)
-        self.subtitle = QLabel("Delimita · pavimenta · coloca bordillos     /     DWG y DXF en coordenadas originales")
+        self.subtitle = QLabel("Delimita · pavimenta · mide     /     DWG y DXF en coordenadas originales")
         self.subtitle.setStyleSheet("color:#8fa4bf;margin-bottom:10px")
         root.addWidget(self.subtitle)
         ai_row=QHBoxLayout()
@@ -561,11 +564,12 @@ class MainWindow(QMainWindow):
         self.mode.addItem("Recuperar / diagnosticar recinto", "RECOVER")
         self.mode.addItem("Añadir cierre · dos puntos", "CIERRE")
         self.mode.addItem("Cerrar CONTORNO · dos puntos", "CONTORNO")
-        self.mode.addItem("Inspeccionar bordillo", "CURB_INSPECT")
-        self.mode.addItem("Quitar bordillo · clic directo", "CURB_REMOVE")
-        self.mode.addItem("Dividir bordillo · clic en el punto de corte", "CURB_SPLIT")
-        self.mode.addItem("Añadir bordillo · dos puntos", "CURB_ADD")
-        self.mode.addItem("Añadir bordillo desde una línea existente", "CURB_SOURCE")
+        if self.curbs_enabled:
+            self.mode.addItem("Inspeccionar bordillo", "CURB_INSPECT")
+            self.mode.addItem("Quitar bordillo · clic directo", "CURB_REMOVE")
+            self.mode.addItem("Dividir bordillo · clic en el punto de corte", "CURB_SPLIT")
+            self.mode.addItem("Añadir bordillo · dos puntos", "CURB_ADD")
+            self.mode.addItem("Añadir bordillo desde una línea existente", "CURB_SOURCE")
         self.mode.currentIndexChanged.connect(self.change_mode)
         tl.addWidget(self.mode)
         pavement_row = QHBoxLayout()
@@ -578,6 +582,15 @@ class MainWindow(QMainWindow):
         recover_btn.clicked.connect(lambda: self.mode.setCurrentIndex(self.mode.findData("RECOVER")))
         pavement_row.addWidget(recover_btn)
         tl.addLayout(pavement_row)
+        section_row = QHBoxLayout()
+        section_btn = QPushButton("Secciones constructivas…")
+        section_btn.setObjectName("primary")
+        section_btn.clicked.connect(self.edit_sections)
+        section_row.addWidget(section_btn)
+        measure_btn = QPushButton("Mediciones m² / m³")
+        measure_btn.clicked.connect(self.view_measurements)
+        section_row.addWidget(measure_btn)
+        tl.addLayout(section_row)
         hint = QLabel("Clic: seleccionar o asignar\nRueda: zoom · botón derecho: desplazar\nCierres: dos clics cerca de los extremos")
         hint.setStyleSheet("color:#8fa4bf;font-size:12px")
         hint.setWordWrap(True)
@@ -610,49 +623,50 @@ class MainWindow(QMainWindow):
         gl.addWidget(self.table)
         tabs = QTabWidget()
         tabs.addTab(group, "Pavimentos")
-        curb_group = QWidget()
-        curb_group.setObjectName("curbPanel")
-        cl = QVBoxLayout(curb_group)
-        self.curb_summary = QLabel("Genera bordillos después de revisar los pavimentos.")
-        self.curb_summary.setWordWrap(True)
-        cl.addWidget(self.curb_summary)
-        generate_btn = QPushButton("Generar / actualizar bordillos")
-        generate_btn.clicked.connect(self.generate_curbs)
-        cl.addWidget(generate_btn)
-        self.curb_kind = QComboBox()
-        for kind in curbs.CURB_TYPES:
-            self.curb_kind.addItem("Bordillo tipo " + kind, kind)
-        cl.addWidget(self.curb_kind)
-        edit_row = QHBoxLayout()
-        for text, action in [("Aplicar tipo", self.assign_curb), ("Quitar seleccionado", self.remove_curb)]:
-            btn = QPushButton(text)
-            btn.clicked.connect(action)
-            edit_row.addWidget(btn)
-        cl.addLayout(edit_row)
-        self.remove_tool_btn = QPushButton("Quitar bordillo · clic en dibujo")
-        self.remove_tool_btn.setCheckable(True)
-        self.remove_tool_btn.setToolTip("Activa la herramienta y haz clic en los tramos que quieras quitar. Se resaltan en rojo antes del clic. Esc: salir.")
-        self.remove_tool_btn.clicked.connect(self.toggle_remove_tool)
-        cl.addWidget(self.remove_tool_btn)
-        self.curb_table = QTableWidget(0, 4)
-        self.curb_table.setHorizontalHeaderLabels(["Nº", "Tipo", "m", "Estado"])
-        self.curb_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.curb_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.curb_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.curb_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.curb_table.verticalHeader().hide()
-        self.curb_table.itemSelectionChanged.connect(self.select_curb_row)
-        cl.addWidget(self.curb_table, 1)
-        for text, action in [("Confirmar bordillo seleccionado", self.confirm_curb),
-                             ("Confirmar todos los bordillos…", self.confirm_curbs),
-                             ("Dividir tramo en el dibujo", lambda: self.mode.setCurrentIndex(self.mode.findData("CURB_SPLIT"))),
-                             ("Añadir desde línea existente", lambda: self.mode.setCurrentIndex(self.mode.findData("CURB_SOURCE"))),
-                             ("Añadir tramo · dos puntos", lambda: self.mode.setCurrentIndex(self.mode.findData("CURB_ADD"))),
-                             ("Deshacer edición de bordillos", self.undo_curb)]:
-            btn = QPushButton(text)
-            btn.clicked.connect(action)
-            cl.addWidget(btn)
-        tabs.addTab(curb_group, "Bordillos")
+        if self.curbs_enabled:
+            curb_group = QWidget()
+            curb_group.setObjectName("curbPanel")
+            cl = QVBoxLayout(curb_group)
+            self.curb_summary = QLabel("Genera bordillos después de revisar los pavimentos.")
+            self.curb_summary.setWordWrap(True)
+            cl.addWidget(self.curb_summary)
+            generate_btn = QPushButton("Generar / actualizar bordillos")
+            generate_btn.clicked.connect(self.generate_curbs)
+            cl.addWidget(generate_btn)
+            self.curb_kind = QComboBox()
+            for kind in curbs.CURB_TYPES:
+                self.curb_kind.addItem("Bordillo tipo " + kind, kind)
+            cl.addWidget(self.curb_kind)
+            edit_row = QHBoxLayout()
+            for text, action in [("Aplicar tipo", self.assign_curb), ("Quitar seleccionado", self.remove_curb)]:
+                btn = QPushButton(text)
+                btn.clicked.connect(action)
+                edit_row.addWidget(btn)
+            cl.addLayout(edit_row)
+            self.remove_tool_btn = QPushButton("Quitar bordillo · clic en dibujo")
+            self.remove_tool_btn.setCheckable(True)
+            self.remove_tool_btn.setToolTip("Activa la herramienta y haz clic en los tramos que quieras quitar. Se resaltan en rojo antes del clic. Esc: salir.")
+            self.remove_tool_btn.clicked.connect(self.toggle_remove_tool)
+            cl.addWidget(self.remove_tool_btn)
+            self.curb_table = QTableWidget(0, 4)
+            self.curb_table.setHorizontalHeaderLabels(["Nº", "Tipo", "m", "Estado"])
+            self.curb_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+            self.curb_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+            self.curb_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            self.curb_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+            self.curb_table.verticalHeader().hide()
+            self.curb_table.itemSelectionChanged.connect(self.select_curb_row)
+            cl.addWidget(self.curb_table, 1)
+            for text, action in [("Confirmar bordillo seleccionado", self.confirm_curb),
+                                 ("Confirmar todos los bordillos…", self.confirm_curbs),
+                                 ("Dividir tramo en el dibujo", lambda: self.mode.setCurrentIndex(self.mode.findData("CURB_SPLIT"))),
+                                 ("Añadir desde línea existente", lambda: self.mode.setCurrentIndex(self.mode.findData("CURB_SOURCE"))),
+                                 ("Añadir tramo · dos puntos", lambda: self.mode.setCurrentIndex(self.mode.findData("CURB_ADD"))),
+                                 ("Deshacer edición de bordillos", self.undo_curb)]:
+                btn = QPushButton(text)
+                btn.clicked.connect(action)
+                cl.addWidget(btn)
+            tabs.addTab(curb_group, "Bordillos")
         streets = QWidget()
         sl = QVBoxLayout(streets)
         create = QPushButton("Crear calle…")
@@ -707,19 +721,21 @@ class MainWindow(QMainWindow):
         self.show_labels.toggled.connect(self.visibility)
         controls.addWidget(self.show_issues)
         controls.addWidget(self.show_labels)
-        self.show_curbs, self.show_removed = QCheckBox("Bordillos"), QCheckBox("Quitados")
-        self.show_curbs.setChecked(True)
-        self.show_curbs.toggled.connect(self.visibility)
-        self.show_removed.toggled.connect(self.visibility)
-        controls.addWidget(self.show_curbs)
-        controls.addWidget(self.show_removed)
+        if self.curbs_enabled:
+            self.show_curbs, self.show_removed = QCheckBox("Bordillos"), QCheckBox("Quitados")
+            self.show_curbs.setChecked(True)
+            self.show_curbs.toggled.connect(self.visibility)
+            self.show_removed.toggled.connect(self.visibility)
+            controls.addWidget(self.show_curbs)
+            controls.addWidget(self.show_removed)
         controls.addStretch()
         rl.addLayout(controls)
         self.canvas = Canvas()
         self.canvas.clicked.connect(self.canvas_click)
         self.canvas.hovered.connect(self.hover_snap)
-        self.curb_delete_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self)
-        self.curb_delete_shortcut.activated.connect(self.delete_selected_curb)
+        if self.curbs_enabled:
+            self.curb_delete_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self)
+            self.curb_delete_shortcut.activated.connect(self.delete_selected_curb)
         self.undo_shortcut = QShortcut(QKeySequence.StandardKey.Undo, self)
         self.undo_shortcut.activated.connect(self.undo_active_tool)
         self.escape_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
@@ -806,6 +822,8 @@ class MainWindow(QMainWindow):
         if saved is None and extras is None:
             settings.streets = []
             settings.recovered_faces = []
+            if self.source is not None:
+                settings.sections = {}
         extras = [] if extras is None else extras
         def action():
             drawing = load_drawing(path, settings, self.oda, document=document)
@@ -1010,12 +1028,13 @@ class MainWindow(QMainWindow):
                 idx = self.mode.findData(key)
             self.mode.setItemText(idx, "Asignar · " + name)
             self.mode.setItemData(idx, QColor(self.settings.pavement_color(key)), Qt.ItemDataRole.DecorationRole)
-        self.refresh_curbs()
+        if self.curbs_enabled:
+            self.refresh_curbs()
         self.visibility()
         self.update_inspector()
         if not self.selected:
             self.inspector.setText("Elige «Asignar · Pavimento» y haz clic dentro de un recinto. Los círculos rojos marcan extremos abiertos.")
-        if self.selected_curb is not None:
+        if self.curbs_enabled and self.selected_curb is not None:
             self.select_curb_row()
         elif self.mode.currentData() in {"CURB_INSPECT", "CURB_SPLIT", "CURB_ADD", "CURB_SOURCE"}:
             self.inspector.setText("Selecciona un bordillo en el dibujo o en la tabla. Cambia su tipo, divídelo o márcalo como «Sin bordillo».")
@@ -1073,7 +1092,17 @@ class MainWindow(QMainWindow):
     def update_street_summary(self):
         name = self.street_choice.currentData() or ""
         members = [f for f in self.analysis.faces if f.shaded and f.street == name] if self.analysis else []
-        self.street_summary.setText(f"{name or 'Sin calle'}: {len(members)} {'sombreado' if len(members) == 1 else 'sombreados'} · {sum(self.analysis.area(f) for f in members):,.2f} m²")
+        area = sum(self.analysis.area(f) for f in members)
+        summary = f"{name or 'Sin calle'}: {len(members)} {'sombreado' if len(members) == 1 else 'sombreados'} · {area:,.2f} m²"
+        if members and self.settings.sections:
+            defined = [(f, self.settings.sections[self.settings.face_key(f)]) for f in members
+                       if self.settings.face_key(f) in self.settings.sections]
+            volume = sum(self.analysis.area(f)*total_thickness(section) for f, section in defined)
+            missing = area - sum(self.analysis.area(f) for f, _ in defined)
+            summary += f" · {volume:,.2f} m³ definidos"
+            if missing > 1e-8:
+                summary += f" · {missing:,.2f} m² sin sección"
+        self.street_summary.setText(summary)
         mode = self.mode.currentData()
         self.rename_street_btn.setEnabled(bool(name))
         self.street_tools["STREET_REMOVE"].setEnabled(bool(name))
@@ -1102,7 +1131,7 @@ class MainWindow(QMainWindow):
         dialog.setWindowTitle("Tipos de pavimento")
         dialog.resize(540, 430)
         layout = QVBoxLayout(dialog)
-        note = QLabel("Crea todos los acabados que necesites. La función base sirve para IA y bordillos; cada acabado tiene su propio nombre, color y capa DXF.")
+        note = QLabel("Crea todos los acabados que necesites. La función base sirve para la IA; cada acabado tiene su propio nombre, color y capa DXF.")
         note.setWordWrap(True)
         layout.addWidget(note)
         table = QTableWidget(0, 2)
@@ -1122,7 +1151,7 @@ class MainWindow(QMainWindow):
             if key not in {"SIN ASIGNAR", "EXCLUIR"}:
                 base.addItem(label, key)
         form.addRow("Nombre del pavimento", name)
-        form.addRow("Función para bordillos e IA", base)
+        form.addRow("Función para IA", base)
         layout.addLayout(form)
 
         def populate(selected=None):
@@ -1217,11 +1246,48 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"Recinto #{face.id} recuperado · {result.area(face):.2f} m². Elige ahora su pavimento.")
         self.busy(action, done, "Buscando recinto en todas las líneas seleccionadas…")
 
+    def edit_sections(self):
+        key = self.mode.currentData()
+        if key not in self.settings.pavement_keys() and self.analysis and self.selected:
+            key = self.settings.face_key(self.analysis.faces[self.selected-1])
+        dialog = SectionsDialog(self.settings, self.analysis, self, key)
+        if dialog.exec() and dialog.sections != self.settings.sections:
+            self.settings.sections = dialog.sections
+            if self.analysis:
+                self.analysis.settings.sections = dialog.sections
+                self.dirty = True
+                self.update_street_summary()
+                self.update_inspector()
+            self.statusBar().showMessage(f"{len(dialog.sections)} secciones definidas. Las mediciones se actualizan automáticamente.")
+
+    def view_measurements(self):
+        if not self.analysis:
+            self.statusBar().showMessage("Abre un dibujo y confirma pavimentos para consultar sus mediciones.")
+            return
+        dialog = MeasurementsDialog(self.analysis, self)
+        if not dialog.exec() or not dialog.export_requested:
+            return
+        default = self.source.with_name(self.source.stem + "_mediciones.csv")
+        path, _ = QFileDialog.getSaveFileName(self, "Guardar mediciones", str(default), "CSV para Excel (*.csv)")
+        if not path:
+            return
+        path = Path(path).with_suffix(".csv")
+        paths = report_paths(path)
+        for report in paths[1:]:
+            if report.exists() and QMessageBox.question(self, "Informe existente", f"¿Reemplazar también {report.name}?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+        try:
+            write_reports(dialog.measurements, path)
+        except Exception as exc:
+            self.error(str(exc))
+            return
+        QMessageBox.information(self, "Mediciones guardadas", "Informes CSV:\n" + "\n".join(str(p) for p in paths))
+
     def edit_pavement_names(self):
         dialog = QDialog(self)
         dialog.setWindowTitle("Nombres de pavimentos")
         form = QFormLayout(dialog)
-        note = QLabel("La función se conserva para la IA y los bordillos.\nEl nombre se utiliza en la vista, el CSV y las capas de salida.")
+        note = QLabel("La función se conserva para la IA.\nEl nombre se utiliza en la vista, el CSV y las capas de salida.")
         note.setWordWrap(True)
         form.addRow(note)
         fields = {}
@@ -1416,9 +1482,10 @@ class MainWindow(QMainWindow):
             item.setVisible(self.show_issues.isChecked())
         for item in self.canvas.label_items:
             item.setVisible(self.show_labels.isChecked())
-        for i, item in enumerate(self.canvas.curb_items):
-            curb = self.analysis.curbs[i]
-            item.setVisible(self.show_curbs.isChecked() and (curb.enabled or self.show_removed.isChecked()))
+        if self.curbs_enabled:
+            for i, item in enumerate(self.canvas.curb_items):
+                curb = self.analysis.curbs[i]
+                item.setVisible(self.show_curbs.isChecked() and (curb.enabled or self.show_removed.isChecked()))
 
     def change_mode(self):
         self.closure_start = None
@@ -1427,10 +1494,11 @@ class MainWindow(QMainWindow):
         self.canvas.clear_diagnostic()
         self.canvas.highlight_curb(None)
         removing = self.mode.currentData() == "CURB_REMOVE"
-        self.remove_tool_btn.setChecked(removing)
-        self.remove_tool_btn.setText("Quitar bordillo · ACTIVO" if removing else "Quitar bordillo · clic en dibujo")
-        if removing:
-            self.show_curbs.setChecked(True)
+        if self.curbs_enabled:
+            self.remove_tool_btn.setChecked(removing)
+            self.remove_tool_btn.setText("Quitar bordillo · ACTIVO" if removing else "Quitar bordillo · clic en dibujo")
+            if removing:
+                self.show_curbs.setChecked(True)
         self.statusBar().showMessage(self.mode.currentText())
         if self.mode.currentData() == "RECOVER":
             self.inspector.setText("Pulsa dentro del hueco para comprobar si está cerrado y recuperarlo, o señalar los extremos abiertos cercanos.")
@@ -1441,7 +1509,9 @@ class MainWindow(QMainWindow):
 
     def switch_review_tab(self, index):
         self.pavement_actions.setVisible(index == 0)
-        self.mode.setCurrentIndex(self.mode.findData("CURB_INSPECT" if index == 1 else "STREET" if index == 2 else "INSPECT"))
+        street_index = 2 if self.curbs_enabled else 1
+        mode = "STREET" if index == street_index else "CURB_INSPECT" if self.curbs_enabled and index == 1 else "INSPECT"
+        self.mode.setCurrentIndex(self.mode.findData(mode))
 
     def snapshot(self):
         self.history.append([(f.material, f.confirmed, f.reason, f.finish, f.street) for f in self.analysis.faces])
@@ -1592,7 +1662,17 @@ class MainWindow(QMainWindow):
     def update_inspector(self):
         if self.analysis and self.selected and self.selected <= len(self.analysis.faces):
             face = self.analysis.faces[self.selected-1]
-            self.inspector.setText(f"#{face.id} · {self.settings.pavement_name(self.settings.face_key(face))} · {self.analysis.area(face):,.2f} m² · {face.street or 'Sin calle'} · {'Confirmado' if face.confirmed else 'Pendiente de revisión'}\n{face.reason}")
+            key = self.settings.face_key(face)
+            area = self.analysis.area(face)
+            section = self.settings.sections.get(key)
+            section_note = ""
+            if face.shaded:
+                if section:
+                    thickness = total_thickness(section)
+                    section_note = f" · {area*thickness:,.2f} m³ · {section['subgrade']}"
+                else:
+                    section_note = " · Sin sección"
+            self.inspector.setText(f"#{face.id} · {self.settings.pavement_name(key)} · {area:,.2f} m²{section_note} · {face.street or 'Sin calle'} · {'Confirmado' if face.confirmed else 'Pendiente de revisión'}\n{face.reason}")
             self.canvas.recolor(self.analysis, self.selected)
 
     def confirm_one(self):
@@ -1701,8 +1781,7 @@ class MainWindow(QMainWindow):
         if not self.analysis:
             return
         exportable = [f for f in self.analysis.faces if f.confirmed and f.material not in {"SIN ASIGNAR", "EXCLUIR"}]
-        curb_exportable = [c for c in self.analysis.curbs if c.enabled and c.confirmed]
-        if not exportable and not curb_exportable:
+        if not exportable:
             self.error("Todavía no hay pavimentos asignados o confirmados. Elige «Asignar · Pavimento» y haz clic dentro de un recinto cerrado.")
             return
         pending = sum(not f.confirmed or f.material == "SIN ASIGNAR" for f in self.analysis.faces)
@@ -1716,7 +1795,7 @@ class MainWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 return
         dialog = QDialog(self)
-        dialog.setWindowTitle("Exportar pavimentos y bordillos")
+        dialog.setWindowTitle("Exportar pavimentos y mediciones")
         form = QFormLayout(dialog)
         pattern = QComboBox()
         pattern.addItems(["SOLID", "ANSI31", "ANSI32", "AR-CONC"])
@@ -1730,20 +1809,23 @@ class MainWindow(QMainWindow):
         form.addRow("Patrón (editable en AutoCAD)", pattern)
         form.addRow("Escala del patrón (unidades CAD)", scale)
         form.addRow("Ángulo (°)", angle)
-        include_curbs = QCheckBox("Incluir bordillos confirmados")
-        include_curbs.setChecked(True)
-        form.addRow(include_curbs)
-        curb_pending = sum(c.enabled and not c.confirmed for c in self.analysis.curbs)
-        note = QLabel(f"Salida: pavimentos y bordillos por capa, con informes CSV.\n{len(curb_exportable)} bordillos confirmados; {curb_pending} pendientes (se omitirán).\nInserta el CAD en 0,0,0 con escala 1 y giro 0.")
+        include_groups = QCheckBox("Agrupar sombreados por calles en CAD")
+        include_groups.setChecked(False)
+        form.addRow(include_groups)
+        include_measurements = QCheckBox("Incluir informes de secciones y mediciones")
+        include_measurements.setChecked(True)
+        form.addRow(include_measurements)
+        metrics = measure(self.analysis)
+        note = QLabel(f"{metrics.area:.2f} m² confirmados · {metrics.volume:.2f} m³ de capas definidas.\n"
+                      f"{metrics.missing_area:.2f} m² sin sección: no se calcula su volumen.\n"
+                      "Inserta el CAD en 0,0,0 con escala 1 y giro 0.")
+        note.setWordWrap(True)
         form.addRow(note)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
         form.addRow(buttons)
         if not dialog.exec():
-            return
-        if include_curbs.isChecked() and curb_exportable and not curbs.current(self.analysis):
-            self.error("Los pavimentos han cambiado. Actualiza los bordillos antes de exportar, o desmarca su exportación.")
             return
         path, selected_filter = QFileDialog.getSaveFileName(self, "Guardar sombreados", str(self.source.with_name(self.source.stem + f"_PAVIMENTA_{__version__}.dxf")), "DXF (*.dxf);;DWG · requiere ODA (*.dwg)")
         if not path:
@@ -1753,25 +1835,26 @@ class MainWindow(QMainWindow):
             path = path.with_suffix(".dwg" if "requiere ODA" in selected_filter else ".dxf")
         # File dialogs already confirm overwriting CAD; confirm the companion too.
         csv_path = path.with_suffix(".csv")
-        curb_csv_path = path.with_name(path.stem + "_bordillos.csv")
-        reports = [csv_path] + ([curb_csv_path] if include_curbs.isChecked() else [])
+        section_csv_path = path.with_name(path.stem + "_secciones.csv")
+        reports = [csv_path] + (list(report_paths(section_csv_path)) if include_measurements.isChecked() else [])
         for report in reports:
             if report.exists() and QMessageBox.question(self, "Informe existente", f"¿Reemplazar también {report.name}?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
         pat, scl, ang = pattern.currentText(), scale.value(), angle.value()
-        with_curbs = include_curbs.isChecked()
+        with_groups = include_groups.isChecked()
+        with_measurements = include_measurements.isChecked()
         def action():
-            count = export_hatches(self.analysis, path, self.source, self.oda, pattern=pat, scale=scl, angle=ang, include_curbs=with_curbs)
+            count = export_hatches(self.analysis, path, self.source, self.oda, pattern=pat, scale=scl, angle=ang, include_curbs=False, include_street_groups=with_groups)
             try:
                 self.write_csv(csv_path)
-                if with_curbs:
-                    self.write_curb_csv(curb_csv_path)
+                if with_measurements:
+                    write_reports(metrics, section_csv_path)
                 return count, None
             except Exception as exc:
                 return count, str(exc)
         def done(result):
             count, csv_error = result
-            message = f"{count} sombreados y {len(curb_exportable) if with_curbs else 0} bordillos exportados a:\n{path}"
+            message = f"{count} sombreados exportados a:\n{path}"
             message += f"\n\nNo se pudo guardar algún CSV: {csv_error}" if csv_error else "\n\nInformes:\n" + "\n".join(str(p) for p in reports)
             QMessageBox.information(self, "Exportación terminada", message)
             self.statusBar().showMessage(f"Exportados {count} sombreados. El origen se conserva.")
@@ -1780,10 +1863,15 @@ class MainWindow(QMainWindow):
     def write_csv(self, path):
         with open(path, "w", encoding="utf-8-sig", newline="") as stream:
             writer = csv.writer(stream, delimiter=";")
-            writer.writerow(["Recinto", "Pavimento", "Superficie_m2", "Confirmado", "Exportado", "Contorno_global_verificado", "Observación", "Función", "Calle"])
+            writer.writerow(["Recinto", "Pavimento", "Superficie_m2", "Confirmado", "Exportado", "Contorno_global_verificado", "Observación", "Función", "Calle", "Espesor_total_m", "Volumen_m3", "Explanada", "Estado_sección"])
             for face in self.analysis.faces:
                 exported = face.confirmed and face.material not in {"SIN ASIGNAR", "EXCLUIR"}
-                writer.writerow([face.id, self.settings.pavement_name(self.settings.face_key(face)), f"{self.analysis.area(face):.4f}".replace(".", ","), "Sí" if face.confirmed else "No", "Sí" if exported else "No", "Sí" if self.analysis.contour_complete else "No", face.reason, face.material, face.street if exported else ""])
+                section = self.settings.sections.get(self.settings.face_key(face)) if exported else None
+                thickness = total_thickness(section) if section else None
+                writer.writerow([face.id, self.settings.pavement_name(self.settings.face_key(face)), f"{self.analysis.area(face):.4f}".replace(".", ","), "Sí" if face.confirmed else "No", "Sí" if exported else "No", "Sí" if self.analysis.contour_complete else "No", face.reason, face.material, face.street if exported else "",
+                                 f"{thickness:.4f}".replace(".", ",") if section else "",
+                                 f"{self.analysis.area(face)*thickness:.4f}".replace(".", ",") if section else "",
+                                 section["subgrade"] if section else "", "Definida" if section else "Sin sección" if exported else "No medido"])
 
     def write_curb_csv(self, path):
         with open(path, "w", encoding="utf-8-sig", newline="") as stream:

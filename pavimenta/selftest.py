@@ -58,7 +58,7 @@ def run(marker):
         assert any(not c.enabled for c in recovered.curbs)
         assert all(entity.dxf.color == 256 and not entity.dxf.hasattr("true_color")
                    for entity in exported.modelspace().query("HATCH LWPOLYLINE"))
-        window = MainWindow()
+        window = MainWindow(enable_curbs=True)
         window.source, window.drawing, window.analysis = source, drawing, analysis
         window.refresh(fit=True)
         window.show()
@@ -123,8 +123,30 @@ def run(marker):
             assert unprotect_key(protect_key("dummy-offline-test"))=="dummy-offline-test"
         window.dirty = False
         window.close()
+        # Current user interface and section quantities must also work in the frozen build.
+        from .sections_ui import SectionsDialog
+        from .sections import measure, write_reports
+        active = MainWindow()
+        active.source, active.drawing, active.analysis, active.settings = source, drawing, analysis, settings
+        active.refresh(fit=True)
+        assert not active.canvas.curb_items and active.mode.findData("CURB_INSPECT") == -1
+        editor = SectionsDialog(settings, analysis, active, "CALZADA")
+        editor.set_rows([("AC-16 surf", "0,05"), ("Zahorra", "0,20")])
+        editor.subgrade.setCurrentIndex(editor.subgrade.findData("E2"))
+        editor.show()
+        app.processEvents()
+        assert not editor.grab().isNull()
+        editor.accept()
+        settings.sections = editor.sections
+        reports = measure(analysis)
+        expected = sum(analysis.area(f)*.25 for f in analysis.faces if f.material == "CALZADA" and f.shaded)
+        assert expected > 0 and abs(reports.volume - expected) < 1e-8
+        assert all(p.is_file() for p in write_reports(reports, Path(folder)/"secciones.csv"))
+        export_hatches(analysis, Path(folder)/"pavimentos_solos.dxf", source, include_curbs=False, include_street_groups=False)
+        assert not any(e.dxf.layer.startswith("BORDILLO_") for e in ezdxf.readfile(Path(folder)/"pavimentos_solos.dxf").modelspace())
+        active.close()
     Path(marker).write_text(json.dumps({"ok": True, "version": __version__, "faces": 10, "hatches": 10,
                                       "open_contour_islet_assignment": True, "hatches_bylayer": True,
                                       "curbs_review_export_project":True,"custom_pavement_names":True,
                                       "direct_curb_eraser":True,"median_and_cycleway_curbs":True,
-                                      "ai_offline_contract":True,"live_api_tested":False}), encoding="utf-8")
+                                      "ai_offline_contract":True,"live_api_tested":False,"section_quantities":True}), encoding="utf-8")
