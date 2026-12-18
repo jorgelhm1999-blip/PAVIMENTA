@@ -132,7 +132,7 @@ def split(curb, point):
             for a, b in ((0, distance), (distance, curb.geometry.length))]
 
 
-MANUAL_TYPES = ("III", "IV", "VI")
+MANUAL_TYPES = ("II", "III", "IV", "VI")
 
 
 def manual_active(c):

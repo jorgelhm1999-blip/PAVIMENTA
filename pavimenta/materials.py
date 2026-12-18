@@ -11,6 +11,7 @@ CATALOG = {
     "Subbase de zahorra artificial compactada al 98%": ("m³", True),
     "Riego de imprimación ECI": ("m²", False),
     "Riego de adherencia ECR-1": ("m²", False),
+    "Slurry rojo óxido férrico": ("m²", False),
     "Hormigón impreso ocre": ("m³", True),
     "Hormigón poroso": ("m³", True),
     "Zahorra artificial": ("m³", True),

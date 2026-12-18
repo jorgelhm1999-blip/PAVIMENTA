@@ -156,7 +156,7 @@ class SectionsDialog(QDialog):
             self.subgrade.addItem(value, value)
         base.addWidget(self.subgrade, 1)
         editor.addLayout(base)
-        note = QLabel("Elige un material o escribe uno nuevo. El catálogo fija la unidad de medición. Los riegos (línea amarilla) y la explanada se miden en m² sin espesor. Las demás capas conservan su espesor aunque se midan en m².")
+        note = QLabel("Elige un material o escribe uno nuevo. El catálogo fija la unidad de medición. Los riegos y el slurry (línea amarilla), así como la explanada, se miden en m² sin espesor. Las demás capas conservan su espesor aunque se midan en m².")
         note.setWordWrap(True)
         editor.addWidget(note)
         clear = QPushButton("Dejar este pavimento sin sección")

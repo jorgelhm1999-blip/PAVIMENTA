@@ -21,6 +21,7 @@ class ManualCurbs(QWidget):
         for kind in curbs.MANUAL_TYPES:
             self.kind.addItem("Bordillo tipo " + kind, kind)
             self.kind.setItemData(self.kind.count()-1, QColor(curbs.CURB_TYPES[kind]), Qt.ItemDataRole.DecorationRole)
+        self.kind.setCurrentIndex(self.kind.findData("III"))
         layout.addWidget(self.kind)
         self.tools = {}
         for label, mode in (("Marcar / desmarcar tramo", "MARK"), ("Quitar por clic", "ERASE"),

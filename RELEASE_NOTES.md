@@ -1,7 +1,4 @@
-V16 · Materiales y bordillos manuales
+V17 · Bordillo tipo II y slurry rojo
 
-En Secciones constructivas, elige el material de cada capa en el desplegable o escribe uno propio. El catálogo común fija su unidad: los dos riegos ECI y ECR-1 no admiten espesor y se miden en m². Las mezclas AC22 y AC16 del catálogo, la losa de hormigón 60x40 y los tres adoquines 10x20 conservan espesor y se miden en m². Los hormigones y zahorras restantes del catálogo se miden en m³. Para materiales nuevos se puede elegir m² o m³. La explanada sigue en m².
-
-El volumen geométrico del paquete incluye todas las capas con espesor. Para presupuestar utiliza Unidad y Medición del desglose de capas o del resumen de materiales. Cada riego suma la superficie completa del recinto por cada aparición en la sección. Los nombres libres antiguos no reconocidos mantienen su unidad anterior: revisa las equivalencias en el desplegable.
-
-En Bordillos elige III, IV o VI. Al acercarte se previsualiza el tramo entre extremos o cruces: verde para marcar o cambiar tipo, rojo para quitar. Repite el clic con el mismo tipo para desmarcarlo o usa Quitar por clic. Dividir permite limitar una parte ya marcada. Ctrl+Z deshace la última operación de la herramienta. Se conservan las marcas manuales al guardar el proyecto. El CAD incluye capas BORDILLO_III, BORDILLO_IV y BORDILLO_VI según las marcas. El resumen de materiales incluye metros por tipo únicamente para el proyecto, sin reparto por calles.
+- Bordillo tipo II disponible en el selector manual, con marcado y desmarcado, división, deshacer, guardado del proyecto y exportación a la capa BORDILLO_II. Su longitud se suma a las mediciones del proyecto en metros, sin reparto por calles.
+- Slurry rojo óxido férrico disponible en el catálogo de secciones constructivas. Se mide en m², sin espesor ni aportación al volumen, igual que los riegos ECI y ECR-1.

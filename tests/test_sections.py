@@ -96,6 +96,7 @@ def test_catalogue_area_pay_items_are_not_geometric_volumes(tmp_path):
     a = make_analysis()
     a.faces = a.faces[:1]
     a.settings.sections["CALZADA"] = section("E2",
+        ("Slurry rojo óxido férrico", None),
         ("AC16 SURF B 50/70 D", .05), ("Riego de adherencia ECR-1", None),
         ("AC22 BIN 50/70 S", .07), ("Riego de imprimación ECI", None),
         ("Base de hormigón HM-20", .22), ("Zahorra artificial", .25))
@@ -103,14 +104,15 @@ def test_catalogue_area_pay_items_are_not_geometric_volumes(tmp_path):
     m = measure(a)
     assert total_thickness(a.settings.sections["CALZADA"]) == pytest.approx(.59)
     assert m.volume == pytest.approx(59)
-    assert [r.unit for r in m.layers] == ["m²"]*4 + ["m³", "m³", "m²"]
-    assert [r.quantity for r in m.layers] == pytest.approx([100,100,100,100,22,25,100])
-    assert [r.thickness for r in m.layers[:4]] == [.05, None, .07, None]
+    assert [r.unit for r in m.layers] == ["m²"]*5 + ["m³", "m³", "m²"]
+    assert [r.quantity for r in m.layers] == pytest.approx([100,100,100,100,100,22,25,100])
+    assert [r.thickness for r in m.layers[:5]] == [None, .05, None, .07, None]
     _, layer_file, _ = write_reports(m,tmp_path/"p.csv")
     with layer_file.open(encoding="utf-8-sig") as src:
         rows = list(csv.DictReader(src, delimiter=";"))
     assert rows[0]["Volumen_m3"] == "" and rows[0]["Medición"] == "100,0000"
-    assert rows[1]["Espesor_m"] == "" and rows[1]["Unidad"] == "m²"
+    assert rows[0]["Espesor_m"] == "" and rows[0]["Unidad"] == "m²"
+    assert any(r.material == "Slurry rojo óxido férrico" and r.quantity == 100 and r.unit == "m²" for r in m.materials)
 
 
 @pytest.mark.parametrize("name", ["AC22 BIN 50/70 G","Losa de hormigon 60 x 40",

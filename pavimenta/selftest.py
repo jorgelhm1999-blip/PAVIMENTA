@@ -145,7 +145,7 @@ def run(marker):
         export_hatches(analysis, Path(folder)/"pavimentos_solos.dxf", source, include_curbs=False, include_street_groups=False)
         assert not any(e.dxf.layer.startswith("BORDILLO_") for e in ezdxf.readfile(Path(folder)/"pavimentos_solos.dxf").modelspace())
         active.manual.activate("MARK")
-        assert active.manual.kind.count() == 3
+        assert active.manual.kind.count() == 4
         assert active.mode.currentData() == "MARK"
         active.close()
     Path(marker).write_text(json.dumps({"ok": True, "version": __version__, "faces": 10, "hatches": 10,
