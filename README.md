@@ -1,12 +1,12 @@
-# PAVIMENTA V18
+# PAVIMENTA V19
 
 Beta de escritorio para Windows que delimita y sombrea pavimentos de proyectos de urbanización a partir de capas normalizadas de un DXF/DWG.
 
-**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V18_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
+**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V19_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
 
 **Corregido en V3:** un contorno global abierto ya no bloquea la asignación de una isleta u otro recinto cerrado. Solo se marcan los extremos abiertos con círculos rojos. La capa de aparcamiento predeterminada es `APARCAM_LIN` (se sigue aceptando `APARCAMIENTO_LIN` para compatibilidad).
 
-La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V18.dxf** para comprobar la asignación sin cerrar todo el límite.
+La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V19.dxf** para comprobar la asignación sin cerrar todo el límite.
 
 **V4:** todos los HATCH exportados tienen color **Por capa (BYLAYER)**, tanto sólidos como con patrón. Mantienen los colores de las capas PAV_SOMB_*; cambiar el color de una capa en AutoCAD actualiza sus sombreados.
 
@@ -143,3 +143,7 @@ En Bordillos elige II, III, IV o VI. Al acercarte se previsualiza el tramo entre
 V18 · Excel de mediciones
 
 El libro Excel contiene cuatro hojas: Mediciones por calle (partida, unidad y cantidad agrupadas), Desglose de capas (calle, pavimento, orden, material, espesor, superficie, unidad y cantidad), Superficies (control de recintos y secciones sin definir) y Total proyecto (incluye bordillos en metros lineales). Los recintos confirmados sin calle se muestran como Sin calle. Las cantidades son números con filtros y encabezados fijos.
+
+V19 · Revisión de calles
+
+En la pestaña Calles, selecciona «Sin calle»: los pavimentos confirmados sin calle asignada aparecen en rojo intenso. Al asignarlos a una calle dejan de aparecer en rojo. Las calles con nombre mantienen su trama de rayas; el resaltado es solo visual y no cambia los colores ni las mediciones de exportación.

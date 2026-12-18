@@ -393,6 +393,9 @@ def test_street_click_undo_project_and_exports(tmp_path, monkeypatch):
     p = face.geometry.representative_point()
     monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("Calle Mayor", True))
     w.create_street()
+    w.street_choice.setCurrentIndex(w.street_choice.findData(""))
+    assert w.canvas.items_by_id[face.id].brush().color().name()!="#ff1738"
+    w.street_choice.setCurrentIndex(w.street_choice.findData("Calle Mayor"))
     w.canvas_click(p.x,p.y)
     assert not face.street
     w.mode.setCurrentIndex(w.mode.findData("ACERA"))
@@ -403,8 +406,10 @@ def test_street_click_undo_project_and_exports(tmp_path, monkeypatch):
     w.street_choice.setCurrentIndex(0)
     w.canvas_click(p.x,p.y)
     assert not face.street and face.shaded
+    assert w.canvas.items_by_id[face.id].brush().color().name()=="#ff1738"
     w.undo()
     assert face.street == "Calle Mayor"
+    assert w.canvas.items_by_id[face.id].brush().color().name()!="#ff1738"
     save_project(tmp_path/"p.json",source,w.analysis,[])
     _,settings,_,saved = read_project(tmp_path/"p.json")
     restored = analyze(w.drawing,settings)
@@ -448,6 +453,20 @@ def test_street_mask_hole_remove_and_rename(tmp_path, monkeypatch):
     assert ring.street==w.street_choice.currentData()=="Avenida Norte" and mask.isVisible()
     w.canvas_click(61,50)
     assert not ring.street and ring.shaded and not mask.isVisible()
+    # Switching to Sin calle highlights only the unassigned, confirmed pavement.
+    w.street_choice.setCurrentIndex(w.street_choice.findData(""))
+    assert w.canvas.items_by_id[ring.id].brush().color().name()=="#ff1738"
+    assert w.canvas.items_by_id[inner.id].brush().color().name()!="#ff1738"
+    w.mode.setCurrentIndex(w.mode.findData("INSPECT"))
+    assert w.canvas.items_by_id[ring.id].brush().color().name()!="#ff1738"
+    w.set_street_tool("STREET")
+    assert w.canvas.items_by_id[ring.id].brush().color().name()=="#ff1738"
+    w.street_choice.setCurrentIndex(w.street_choice.findData("Avenida Norte"))
+    assert w.canvas.items_by_id[ring.id].brush().color().name()!="#ff1738"
+    w.canvas_click(61,50)
+    assert ring.street=="Avenida Norte" and mask.isVisible()
+    w.undo()
+    assert not ring.street and ring.id not in w.canvas.street_masks
     w.undo()
     assert ring.street=="Avenida Norte" and w.canvas.street_masks[ring.id].isVisible()
     w.undo()

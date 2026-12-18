@@ -1,4 +1,4 @@
-PAVIMENTA V18 · BETA PARA WINDOWS 10/11, 64 BITS
+PAVIMENTA V19 · BETA PARA WINDOWS 10/11, 64 BITS
 
 1. Extrae TODA la carpeta del ZIP. Ejecuta PAVIMENTA.exe.
    No se necesita Python. Conserva la carpeta _internal junto al ejecutable.
@@ -65,7 +65,7 @@ Se pueden cambiar los nombres desde Ajustes. Se ignoran mayúsculas,
 espacios sobrantes y prefijos de referencia externa «XREF|» en los nombres.
 
 COMPROBACIÓN RÁPIDA DE V3
-Abre Ejemplos/Glorieta_contorno_abierto_V18.dxf. Aunque el límite esté
+Abre Ejemplos/Glorieta_contorno_abierto_V19.dxf. Aunque el límite esté
 abierto, elige «Asignar · Isleta» y pulsa en el círculo central: se sombrea.
 APARCAMIENTO_LIN sigue funcionando como alias de APARCAM_LIN.
 Con contorno abierto, la exportación avisa de que el límite global no se
@@ -154,3 +154,7 @@ En Bordillos elige II, III, IV o VI. Al acercarte se previsualiza el tramo entre
 V18 · Excel de mediciones
 
 El libro Excel contiene cuatro hojas: Mediciones por calle (partida, unidad y cantidad agrupadas), Desglose de capas (calle, pavimento, orden, material, espesor, superficie, unidad y cantidad), Superficies (control de recintos y secciones sin definir) y Total proyecto (incluye bordillos en metros lineales). Los recintos confirmados sin calle se muestran como Sin calle. Las cantidades son números con filtros y encabezados fijos.
+
+V19 · Revisión de calles
+
+En la pestaña Calles, selecciona «Sin calle»: los pavimentos confirmados sin calle asignada aparecen en rojo intenso. Al asignarlos a una calle dejan de aparecer en rojo. Las calles con nombre mantienen su trama de rayas; el resaltado es solo visual y no cambia los colores ni las mediciones de exportación.

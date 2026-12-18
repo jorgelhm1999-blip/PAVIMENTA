@@ -119,6 +119,7 @@ class Canvas(QGraphicsView):
         self.pan = None
         self.diagnostic_items = []
         self.street_masks = {}
+        self.active_street = None  # None: other tools; empty string: Sin calle
         self.items_by_id = {}
         self.issue_items = []
         self.label_items = []
@@ -297,8 +298,11 @@ class Canvas(QGraphicsView):
             item = self.items_by_id[face.id]
             color = QColor(analysis.settings.pavement_color(analysis.settings.face_key(face)))
             color.setAlpha(215 if face.confirmed else 25 if face.material == "SIN ASIGNAR" else 130)
+            # Highlight only confirmed pavements with no street while reviewing Sin calle.
+            if self.active_street == "" and face.shaded and not face.street:
+                color = QColor("#ff1738")
             item.setBrush(QBrush(color))
-            grouped = face.shaded and bool(face.street) and face.street == getattr(self, "active_street", "")
+            grouped = face.shaded and bool(face.street) and face.street == self.active_street
             mask = self.street_masks.get(face.id)
             if grouped and mask is None:
                 mask = self.scene().addPath(item.path(), QPen(Qt.PenStyle.NoPen),
@@ -696,7 +700,7 @@ class MainWindow(QMainWindow):
         self.street_summary = QLabel()
         self.street_summary.setWordWrap(True)
         sl.addWidget(self.street_summary)
-        help_msg = QLabel("Las rayas indican qué sombreados pertenecen a la calle activa. Elige «Quitar de esta calle» y pulsa los que quieras desasignar.")
+        help_msg = QLabel("Las rayas indican qué sombreados pertenecen a la calle activa. Elige «Sin calle» para localizar en rojo intenso los pavimentos sin asignar a una calle. Usa «Quitar de esta calle» para desasignar por clic.")
         help_msg.setWordWrap(True)
         sl.addWidget(help_msg)
         sl.addStretch()
@@ -1122,7 +1126,7 @@ class MainWindow(QMainWindow):
         self.street_tools["STREET_REMOVE"].setEnabled(bool(name))
         for key, button in self.street_tools.items():
             button.setChecked(mode == key)
-        self.canvas.active_street = name if mode in self.street_tools else ""
+        self.canvas.active_street = name if mode in self.street_tools else None
         if self.analysis and len(self.canvas.items_by_id) == len(self.analysis.faces):
             self.canvas.recolor(self.analysis, self.selected)
 
