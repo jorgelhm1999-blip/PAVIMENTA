@@ -1,6 +1,7 @@
-V15 · Secciones constructivas y mediciones
+V16 · Materiales y bordillos manuales
 
-- Editor visual de secciones por pavimento base o personalizado: material libre, espesor en metros, tantas capas como se necesiten, y explanada E1/E2/E3 al final. Permite insertar, duplicar, eliminar y reordenar capas.
-- Mediciones de superficies y volúmenes teóricos por calle, pavimento, capa y material. La explanada se cuantifica en m²; las capas con espesor en m³. Los recintos sin sección quedan identificados, sin volumen ficticio.
-- Consulta y exportación independiente de mediciones a CSV para Excel; secciones guardadas en el proyecto. También se incluyen en la exportación CAD y en el CSV de recintos.
-- Interfaz y exportación centradas en pavimentos. Se mantienen los datos históricos de los proyectos anteriores. La agrupación CAD por calles es opcional, desactivada por defecto.
+En Secciones constructivas, elige el material de cada capa en el desplegable o escribe uno propio. El catálogo común fija su unidad: los dos riegos ECI y ECR-1 no admiten espesor y se miden en m². Las mezclas AC22 y AC16 del catálogo, la losa de hormigón 60x40 y los tres adoquines 10x20 conservan espesor y se miden en m². Los hormigones y zahorras restantes del catálogo se miden en m³. Para materiales nuevos se puede elegir m² o m³. La explanada sigue en m².
+
+El volumen geométrico del paquete incluye todas las capas con espesor. Para presupuestar utiliza Unidad y Medición del desglose de capas o del resumen de materiales. Cada riego suma la superficie completa del recinto por cada aparición en la sección. Los nombres libres antiguos no reconocidos mantienen su unidad anterior: revisa las equivalencias en el desplegable.
+
+En Bordillos elige III, IV o VI. Al acercarte se previsualiza el tramo entre extremos o cruces: verde para marcar o cambiar tipo, rojo para quitar. Repite el clic con el mismo tipo para desmarcarlo o usa Quitar por clic. Dividir permite limitar una parte ya marcada. Ctrl+Z deshace la última operación de la herramienta. Se conservan las marcas manuales al guardar el proyecto. El CAD incluye capas BORDILLO_III, BORDILLO_IV y BORDILLO_VI según las marcas. El resumen de materiales incluye metros por tipo únicamente para el proyecto, sin reparto por calles.

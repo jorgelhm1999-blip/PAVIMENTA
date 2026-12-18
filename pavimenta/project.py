@@ -66,6 +66,14 @@ def read_project(path):
         raise ValueError("El CAD de origen ha cambiado. Ábrelo como dibujo nuevo para recalcular y revisar los recintos.")
     settings = Settings(**payload["settings"])
     settings.validate()
+    # Normalise recognised V15 materials, including any old dummy thickness for sprays.
+    from .materials import layer_values
+    for section in settings.sections.values():
+        for layer in section["layers"]:
+            name, unit, t = layer_values(layer)
+            layer.update(material=name, thickness_m=t)
+            if "unit" in layer:
+                layer["unit"] = unit
     closures = []
     for row in payload["closures"]:
         if row["category"] not in {"CIERRE", "CONTORNO"}:

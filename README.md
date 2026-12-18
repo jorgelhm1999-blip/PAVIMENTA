@@ -1,12 +1,12 @@
-# PAVIMENTA V15
+# PAVIMENTA V16
 
 Beta de escritorio para Windows que delimita y sombrea pavimentos de proyectos de urbanización a partir de capas normalizadas de un DXF/DWG.
 
-**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V15_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
+**[Descargar versiones](https://github.com/jorgelhm1999-blip/PAVIMENTA/releases)** · El paquete de aplicación se llama **PAVIMENTA_V16_Windows_x64.zip**. Extraer la carpeta completa y abrir `PAVIMENTA.exe`; no requiere Python. El ZIP de código fuente no es el ejecutable.
 
 **Corregido en V3:** un contorno global abierto ya no bloquea la asignación de una isleta u otro recinto cerrado. Solo se marcan los extremos abiertos con círculos rojos. La capa de aparcamiento predeterminada es `APARCAM_LIN` (se sigue aceptando `APARCAMIENTO_LIN` para compatibilidad).
 
-La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V15.dxf** para comprobar la asignación sin cerrar todo el límite.
+La carpeta `Ejemplos` incluye **Glorieta_contorno_abierto_V16.dxf** para comprobar la asignación sin cerrar todo el límite.
 
 **V4:** todos los HATCH exportados tienen color **Por capa (BYLAYER)**, tanto sólidos como con patrón. Mantienen los colores de las capas PAV_SOMB_*; cambiar el color de una capa en AutoCAD actualiza sus sombreados.
 
@@ -44,7 +44,7 @@ En la glorieta sintética incluida, desde el centro: **ISLETA → anillo ACERA �
 1. Pulsa **Secciones constructivas…** y selecciona cualquier pavimento base o personalizado.
 2. Añade tantas capas como necesites, ordenadas desde la superficie hacia abajo. Introduce el nombre del material y su espesor en **metros** (por ejemplo, 0,05 para 5 cm). Puedes duplicar, eliminar y reordenar filas. La vista gráfica muestra los espesores relativos.
 3. Selecciona la explanada compactada E1, E2 o E3 de esa sección y guarda. La explanada se mide en m²: su categoría no determina un espesor. Si hay una capa de suelo tratado o seleccionado de espesor definido, añádela explícitamente.
-4. Abre **Mediciones m² / m³**. Se muestran superficies por calle y pavimento, desglose de capas y totales por material tanto del proyecto como por calle. Cada volumen es el área horizontal confirmada multiplicada por el espesor de la capa. No se asigna volumen a recintos sin sección ni a los no confirmados o excluidos.
+4. Abre **Mediciones m² / m³**. Se muestran superficies por calle y pavimento, desglose de capas y totales por material tanto del proyecto como por calle. Cada volumen geométrico es el área horizontal confirmada multiplicada por el espesor de la capa. No se asigna volumen a recintos sin sección ni a los no confirmados o excluidos.
 5. Exporta los tres informes CSV para Excel, con o sin CAD. El CSV general del dibujo incorpora también el espesor total, volumen y explanada por recinto.
 
 Los proyectos guardan las secciones y sus tipos de explanada. Un CAD nuevo comienza sin secciones de otro proyecto; los proyectos anteriores se pueden abrir y completar. El volumen es teórico de capas colocadas de espesor uniforme, sin factores de compactación, mermas o correcciones por pendientes. Las superficies se calculan en planta.
@@ -131,3 +131,11 @@ Calles: crea una calle con nombre y pulsa los sombreados confirmados para asigna
 En Calles, la trama diagonal muestra los sombreados de la calle activa. «Quitar de esta calle» desasigna por clic y «Cambiar nombre…» conserva los grupos y las mediciones. La trama solo se ve en pantalla.
 
 V14: «Tipos de pavimento…», junto a la herramienta activa, permite crear varios acabados en el mismo catálogo, con colores y capas DXF independientes. «Recuperar recinto» comprueba el hueco al hacer clic: si está cerrado pero excluido, lo incorpora individualmente; si no está cerrado, indica los extremos abiertos cercanos. Guarda el proyecto para conservar los recintos recuperados.
+
+V16 · Materiales y bordillos manuales
+
+En Secciones constructivas, elige el material de cada capa en el desplegable o escribe uno propio. El catálogo común fija su unidad: los dos riegos ECI y ECR-1 no admiten espesor y se miden en m². Las mezclas AC22 y AC16 del catálogo, la losa de hormigón 60x40 y los tres adoquines 10x20 conservan espesor y se miden en m². Los hormigones y zahorras restantes del catálogo se miden en m³. Para materiales nuevos se puede elegir m² o m³. La explanada sigue en m².
+
+El volumen geométrico del paquete incluye todas las capas con espesor. Para presupuestar utiliza Unidad y Medición del desglose de capas o del resumen de materiales. Cada riego suma la superficie completa del recinto por cada aparición en la sección. Los nombres libres antiguos no reconocidos mantienen su unidad anterior: revisa las equivalencias en el desplegable.
+
+En Bordillos elige III, IV o VI. Al acercarte se previsualiza el tramo entre extremos o cruces: verde para marcar o cambiar tipo, rojo para quitar. Repite el clic con el mismo tipo para desmarcarlo o usa Quitar por clic. Dividir permite limitar una parte ya marcada. Ctrl+Z deshace la última operación de la herramienta. Se conservan las marcas manuales al guardar el proyecto. El CAD incluye capas BORDILLO_III, BORDILLO_IV y BORDILLO_VI según las marcas. El resumen de materiales incluye metros por tipo únicamente para el proyecto, sin reparto por calles.

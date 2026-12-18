@@ -31,6 +31,7 @@ from . import ai
 from .credentials import protect_key,unprotect_key
 from . import curbs
 from .snapping import SnapIndex
+from .manual_curbs import ManualCurbs
 from .sections import measure, total_thickness, report_paths, write_reports
 from .sections_ui import SectionsDialog, MeasurementsDialog
 
@@ -570,6 +571,10 @@ class MainWindow(QMainWindow):
             self.mode.addItem("Dividir bordillo · clic en el punto de corte", "CURB_SPLIT")
             self.mode.addItem("Añadir bordillo · dos puntos", "CURB_ADD")
             self.mode.addItem("Añadir bordillo desde una línea existente", "CURB_SOURCE")
+        else:
+            self.mode.addItem("Bordillos · marcar / desmarcar", "MARK")
+            self.mode.addItem("Bordillos · quitar por clic", "ERASE")
+            self.mode.addItem("Bordillos · dividir tramo", "CUT")
         self.mode.currentIndexChanged.connect(self.change_mode)
         tl.addWidget(self.mode)
         pavement_row = QHBoxLayout()
@@ -731,6 +736,10 @@ class MainWindow(QMainWindow):
         controls.addStretch()
         rl.addLayout(controls)
         self.canvas = Canvas()
+        self.manual = None
+        if not self.curbs_enabled:
+            self.manual = ManualCurbs(self)
+            tabs.addTab(self.manual, "Bordillos")
         self.canvas.clicked.connect(self.canvas_click)
         self.canvas.hovered.connect(self.hover_snap)
         if self.curbs_enabled:
@@ -1028,12 +1037,16 @@ class MainWindow(QMainWindow):
                 idx = self.mode.findData(key)
             self.mode.setItemText(idx, "Asignar · " + name)
             self.mode.setItemData(idx, QColor(self.settings.pavement_color(key)), Qt.ItemDataRole.DecorationRole)
+        if self.manual:
+            self.manual.refresh(scene_reset=True)
         if self.curbs_enabled:
             self.refresh_curbs()
         self.visibility()
         self.update_inspector()
         if not self.selected:
             self.inspector.setText("Elige «Asignar · Pavimento» y haz clic dentro de un recinto. Los círculos rojos marcan extremos abiertos.")
+        if self.manual and self.mode.currentData() in self.manual.tools:
+            self.manual.change_mode()
         if self.curbs_enabled and self.selected_curb is not None:
             self.select_curb_row()
         elif self.mode.currentData() in {"CURB_INSPECT", "CURB_SPLIT", "CURB_ADD", "CURB_SOURCE"}:
@@ -1435,7 +1448,7 @@ class MainWindow(QMainWindow):
             self.remove_curb()
 
     def undo_active_tool(self):
-        if self.mode.currentData().startswith("CURB_"):
+        if self.mode.currentData().startswith("CURB_") or (self.manual and self.mode.currentData() in self.manual.tools):
             self.undo_curb()
         else:
             self.undo()
@@ -1471,6 +1484,8 @@ class MainWindow(QMainWindow):
     def undo_curb(self):
         if self.analysis and self.curb_history:
             self.analysis.curbs, self.analysis.curbs_signature = self.curb_history.pop()
+            if self.manual:
+                self.manual.selected = None
             self.selected_curb = None
             self.dirty = True
             self.refresh()
@@ -1488,6 +1503,8 @@ class MainWindow(QMainWindow):
                 item.setVisible(self.show_curbs.isChecked() and (curb.enabled or self.show_removed.isChecked()))
 
     def change_mode(self):
+        if self.manual:
+            self.manual.change_mode()
         self.closure_start = None
         self.update_street_summary()
         self.canvas.clear_snap()
@@ -1510,7 +1527,7 @@ class MainWindow(QMainWindow):
     def switch_review_tab(self, index):
         self.pavement_actions.setVisible(index == 0)
         street_index = 2 if self.curbs_enabled else 1
-        mode = "STREET" if index == street_index else "CURB_INSPECT" if self.curbs_enabled and index == 1 else "INSPECT"
+        mode = "STREET" if index == street_index else "CURB_INSPECT" if self.curbs_enabled and index == 1 else "MARK" if self.manual and index == 2 else "INSPECT"
         self.mode.setCurrentIndex(self.mode.findData(mode))
 
     def snapshot(self):
@@ -1521,6 +1538,9 @@ class MainWindow(QMainWindow):
         return self.canvas.snap_index.target(x, y, 10 / max(self.canvas.transform().m11(), 1e-10))[0]
 
     def hover_snap(self, x, y):
+        if self.manual and self.analysis and self.mode.currentData() in self.manual.tools:
+            self.manual.hover(x, y)
+            return
         if self.mode.currentData() in {"CURB_INSPECT", "CURB_REMOVE", "CURB_SPLIT"} and self.analysis:
             removing = self.mode.currentData() == "CURB_REMOVE"
             index = self.canvas.curb_at(x, y, removing=removing)
@@ -1541,6 +1561,9 @@ class MainWindow(QMainWindow):
         if not self.drawing:
             return
         mode = self.mode.currentData()
+        if self.manual and self.analysis and mode in self.manual.tools:
+            self.manual.click(x, y)
+            return
         if mode in {"CIERRE", "CONTORNO", "CURB_ADD"}:
             if mode == "CURB_ADD" and not self.analysis:
                 return
@@ -1781,7 +1804,8 @@ class MainWindow(QMainWindow):
         if not self.analysis:
             return
         exportable = [f for f in self.analysis.faces if f.confirmed and f.material not in {"SIN ASIGNAR", "EXCLUIR"}]
-        if not exportable:
+        manual_count = sum(curbs.manual_active(c) for c in self.analysis.curbs)
+        if not exportable and not manual_count:
             self.error("Todavía no hay pavimentos asignados o confirmados. Elige «Asignar · Pavimento» y haz clic dentro de un recinto cerrado.")
             return
         pending = sum(not f.confirmed or f.material == "SIN ASIGNAR" for f in self.analysis.faces)
@@ -1791,7 +1815,7 @@ class MainWindow(QMainWindow):
                 notes.append("El límite global no se ha verificado. La salida contiene recintos locales revisados y puede no representar toda la actuación.")
             if pending:
                 notes.append(f"Hay {pending} recintos sin confirmar o asignar; se omitirán.")
-            answer = QMessageBox.question(self, "Exportación por recintos", "\n\n".join(notes) + f"\n\n¿Exportar los {len(exportable)} recintos confirmados?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+            answer = QMessageBox.question(self, "Exportación por recintos", "\n\n".join(notes) + f"\n\n¿Exportar los {len(exportable)} recintos confirmados y {manual_count} bordillos manuales?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
             if answer != QMessageBox.StandardButton.Yes:
                 return
         dialog = QDialog(self)
@@ -1816,7 +1840,7 @@ class MainWindow(QMainWindow):
         include_measurements.setChecked(True)
         form.addRow(include_measurements)
         metrics = measure(self.analysis)
-        note = QLabel(f"{metrics.area:.2f} m² confirmados · {metrics.volume:.2f} m³ de capas definidas.\n"
+        note = QLabel(f"{manual_count} bordillos manuales · {metrics.area:.2f} m² confirmados · {metrics.volume:.2f} m³ geométricos.\n"
                       f"{metrics.missing_area:.2f} m² sin sección: no se calcula su volumen.\n"
                       "Inserta el CAD en 0,0,0 con escala 1 y giro 0.")
         note.setWordWrap(True)
@@ -1844,7 +1868,7 @@ class MainWindow(QMainWindow):
         with_groups = include_groups.isChecked()
         with_measurements = include_measurements.isChecked()
         def action():
-            count = export_hatches(self.analysis, path, self.source, self.oda, pattern=pat, scale=scl, angle=ang, include_curbs=False, include_street_groups=with_groups)
+            count = export_hatches(self.analysis, path, self.source, self.oda, pattern=pat, scale=scl, angle=ang, manual_only=True, include_street_groups=with_groups)
             try:
                 self.write_csv(csv_path)
                 if with_measurements:
@@ -1854,10 +1878,10 @@ class MainWindow(QMainWindow):
                 return count, str(exc)
         def done(result):
             count, csv_error = result
-            message = f"{count} sombreados exportados a:\n{path}"
+            message = f"{count} sombreados y {manual_count} bordillos manuales exportados a:\n{path}"
             message += f"\n\nNo se pudo guardar algún CSV: {csv_error}" if csv_error else "\n\nInformes:\n" + "\n".join(str(p) for p in reports)
             QMessageBox.information(self, "Exportación terminada", message)
-            self.statusBar().showMessage(f"Exportados {count} sombreados. El origen se conserva.")
+            self.statusBar().showMessage(f"Exportados {count} sombreados y {manual_count} bordillos. El origen se conserva.")
         self.busy(action, done, "Creando sombreados…")
 
     def write_csv(self, path):

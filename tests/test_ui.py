@@ -556,7 +556,7 @@ def test_section_editor_layer_order_switch_and_cancel(tmp_path):
     w.refresh()
     assert w.analysis.curbs  # old data kept, but not visible in this version
     assert not w.canvas.curb_items and w.mode.findData("CURB_INSPECT")==-1
-    assert all("Bordillos" != t.tabText(i) for t in w.findChildren(QTabWidget) for i in range(t.count()))
+    assert w.manual is not None and w.manual.kind.count() == 3
     tabs = w.findChild(QTabWidget)
     tabs.setCurrentIndex(1)
     assert w.mode.currentData()=="STREET"
@@ -587,5 +587,81 @@ def test_section_editor_layer_order_switch_and_cancel(tmp_path):
     review = MeasurementsDialog(w.analysis,w)
     assert review.measurements.missing_area>0
     review.close()
+    w.dirty=False
+    w.close()
+
+
+def test_material_combos_and_spray_reopen(tmp_path):
+    from pavimenta.sections_ui import SectionsDialog
+    app = QApplication.instance() or QApplication([])
+    s=Settings()
+    d=SectionsDialog(s)
+    d.set_rows([("AC22 BIN 50/70 G","0,08"), ("Riego de imprimación ECI","0,01"),
+                ("Zahorra artificial","0,20")])
+    d.subgrade.setCurrentIndex(1)
+    assert not d.table.item(1,2).flags() & Qt.ItemFlag.ItemIsEditable
+    assert d.table.cellWidget(0,3).currentText()=="m²"
+    assert d.table.cellWidget(2,3).currentText()=="m³"
+    d.table.cellWidget(2,1).setCurrentText("Riego de adherencia ECR-1")
+    assert d.table.item(2,2).text()=="—"
+    d.accept()
+    s.sections=d.sections
+    assert s.sections["CALZADA"]["layers"][1]["thickness_m"] is None
+    d2=SectionsDialog(s)
+    assert d2.draft_section()==s.sections["CALZADA"]
+    d2.reject()
+
+
+def test_manual_curb_mark_remove_cut_and_export(tmp_path):
+    from pavimenta.sections import measure
+    from pavimenta.cad import export_hatches
+    from pavimenta.project import save_project, read_project, restore_faces
+    from PySide6.QtWidgets import QTabWidget
+    from pavimenta.curbs import manual_lengths
+    app=QApplication.instance() or QApplication([])
+    doc=ezdxf.new()
+    doc.units=6
+    m=doc.modelspace()
+    m.add_line((0,0),(20,0),dxfattribs={"layer":"ACERA_LIN"})
+    m.add_line((10,0),(10,5),dxfattribs={"layer":"ACERA_LIN"})
+    src=tmp_path/"t.dxf"
+    doc.saveas(src)
+    w=MainWindow()
+    w.load(src)
+    wait_for_worker(w,app)
+    w.findChild(QTabWidget).setCurrentIndex(2)
+    assert w.mode.currentData()=="MARK"
+    w.hover_snap(4,0)
+    assert w.manual.preview.pen().color().name()=="#42ffad"
+    w.canvas_click(4,0)
+    assert manual_lengths(w.analysis)["III"]==pytest.approx(10)
+    w.hover_snap(4,0)
+    assert w.manual.preview.pen().color().name()=="#ff264c"
+    w.canvas_click(4,0)
+    assert not w.analysis.curbs
+    w.undo_active_tool()
+    w.manual.kind.setCurrentIndex(1)
+    w.canvas_click(4,0)
+    assert manual_lengths(w.analysis)["IV"]==pytest.approx(10)
+    w.manual.activate("CUT")
+    w.canvas_click(6,0)
+    w.manual.activate("ERASE")
+    w.canvas_click(8,0)
+    assert manual_lengths(w.analysis)["IV"]==pytest.approx(6)
+    w.manual.activate("MARK")
+    w.manual.kind.setCurrentIndex(2)
+    w.canvas_click(8,0)
+    assert manual_lengths(w.analysis)["VI"]==pytest.approx(4)
+    assert sum(manual_lengths(w.analysis).values())==pytest.approx(10)
+    p=tmp_path/"p.json"
+    save_project(p,src,w.analysis,[])
+    _,settings,_,saved=read_project(p)
+    a=analyze(w.drawing,settings)
+    restore_faces(a,saved)
+    rows=[r for r in measure(a).materials if r.unit=="m"]
+    assert len(rows)==2 and all(r.scope=="Proyecto" and not r.street for r in rows)
+    out=tmp_path/"curbs.dxf"
+    export_hatches(a,out,src,manual_only=True)
+    assert {e.dxf.layer for e in ezdxf.readfile(out).modelspace()}=={"BORDILLO_IV","BORDILLO_VI"}
     w.dirty=False
     w.close()

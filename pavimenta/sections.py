@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from math import isfinite, fsum
 from pathlib import Path
 
+from .materials import rule, layer_values
+
 SUBGRADES = ("E1", "E2", "E3")
 
 
@@ -19,13 +21,18 @@ def validate_section(section):
         thickness = layer.get("thickness_m") if isinstance(layer, dict) else None
         if not isinstance(material, str) or not material.strip() or len(material) > 160:
             raise ValueError(f"Capa {i}: introduce un nombre de material (hasta 160 caracteres).")
+        unit, physical = rule(material, layer.get("unit", "m³"))
+        if unit not in ("m²", "m³"):
+            raise ValueError(f"Capa {i}: selecciona una unidad válida.")
+        if not physical:
+            continue
         if (isinstance(thickness, bool) or not isinstance(thickness, (int, float))
                 or not isfinite(thickness) or thickness <= 0):
             raise ValueError(f"Capa {i}: introduce un espesor mayor que cero, en metros.")
 
 
 def total_thickness(section):
-    return fsum(layer["thickness_m"] for layer in section["layers"])
+    return fsum(layer_values(layer)[2] or 0. for layer in section["layers"])
 
 
 @dataclass(frozen=True)
@@ -111,8 +118,8 @@ def measure(analysis):
         subgrade = section["subgrade"]
         surfaces.append(SurfaceRow(street, pavement, len(areas), area, subgrade, thickness, area * thickness))
         for order, layer in enumerate(section["layers"], 1):
-            t = layer["thickness_m"]
-            layers.append(LayerRow(street, pavement, order, layer["material"].strip(), t, area, area * t))
+            name, unit, t = layer_values(layer)
+            layers.append(LayerRow(street, pavement, order, name, t, area, area * t if unit == "m³" else None))
         layers.append(LayerRow(street, pavement, len(section["layers"])+1,
                                f"Explanada compactada {subgrade}", None, area, None))
     # A material can occur repeatedly across layers and sections. Combine
@@ -127,6 +134,9 @@ def measure(analysis):
     materials = [MaterialRow(scope, street, labels[name, unit], unit, fsum(quantities))
                  for (scope, street, name, unit), quantities in sorted(
                      totals.items(), key=lambda item: (item[0][0] != "Proyecto", item[0][1].casefold(), item[0][2], item[0][3]))]
+    from .curbs import manual_lengths
+    materials.extend(MaterialRow("Proyecto", "", f"Bordillo tipo {kind}", "m", length)
+                     for kind, length in manual_lengths(analysis).items() if length > 0)
     return Measurements(surfaces, layers, materials, analysis.contour_complete,
                         sum(not f.confirmed for f in analysis.faces))
 

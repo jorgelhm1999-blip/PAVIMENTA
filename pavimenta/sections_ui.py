@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QMessageBox, QTabWidget,
 )
 
+from .materials import CATALOG, canonical, rule, layer_values
 from .sections import SUBGRADES, validate_section, total_thickness, measure
 
 COLORS = ("#64788d", "#bcb39e", "#d7b267", "#86b9ae", "#a792c9", "#d18c76", "#81a3d3")
@@ -51,8 +52,12 @@ class SectionPreview(QWidget):
         y, ground_height = 54., 54.
         depth = max(60., self.height()-148.)
         total = fsum(layer[1] for layer in self.layers if layer[1] is not None)
-        if total > 0:
-            for i, (_, t) in enumerate(self.layers):
+        sprays = []
+        if total > 0 or self.layers:
+            for i, (name, t) in enumerate(self.layers):
+                if not rule(name)[1]:
+                    sprays.append(y)
+                    continue
                 if t is None:
                     continue
                 height = depth * t / total
@@ -62,6 +67,11 @@ class SectionPreview(QWidget):
                     p.setPen(QColor("#101927"))
                     p.drawText(rect, Qt.AlignmentFlag.AlignCenter, f"{i+1}  ·  {format_num(t, 3)} m")
                 y += height
+            for level in sprays:
+                p.setPen(QPen(QColor("#162332"), 4))
+                p.drawLine(x, int(level), x+width, int(level))
+                p.setPen(QPen(QColor("#ffdd52"), 2, Qt.PenStyle.DashLine))
+                p.drawLine(x, int(level), x+width, int(level))
         else:
             p.setPen(QColor("#8fa4bf"))
             p.drawText(QRectF(x, y, width, depth), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
@@ -70,7 +80,7 @@ class SectionPreview(QWidget):
         ground = QRectF(x, y, width, ground_height)
         p.fillRect(ground, QColor("#5e5147"))
         p.fillRect(ground, QBrush(QColor("#a89179"), Qt.BrushStyle.BDiagPattern))
-        p.setPen(QPen(QColor("#d7c3a6"), 1.5))
+        p.setPen(QPen(QColor("#ffdd52" if self.layers and not rule(self.layers[-1][0])[1] else "#d7c3a6"), 1.5))
         p.drawLine(ground.topLeft(), ground.topRight())
         p.fillRect(QRectF(x+5, y+14, width-10, 26), QColor("#5e5147"))
         p.setPen(QColor("#f4e3ce"))
@@ -85,7 +95,7 @@ class SectionsDialog(QDialog):
     def __init__(self, settings, analysis=None, parent=None, initial_key=None):
         super().__init__(parent)
         self.setWindowTitle("Secciones constructivas")
-        self.resize(960, 590)
+        self.resize(1090, 620)
         self.settings = settings
         self.sections = deepcopy(settings.sections)
         self.areas = {}
@@ -118,11 +128,12 @@ class SectionsDialog(QDialog):
         preview_column.addWidget(self.stats)
         content.addLayout(preview_column, 1)
         editor = QVBoxLayout()
-        self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Orden", "Material / descripción", "Espesor (m)"])
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Orden", "Material / descripción", "Espesor (m)", "Unidad"])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setColumnWidth(3, 83)
         self.table.verticalHeader().hide()
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -145,7 +156,7 @@ class SectionsDialog(QDialog):
             self.subgrade.addItem(value, value)
         base.addWidget(self.subgrade, 1)
         editor.addLayout(base)
-        note = QLabel("La explanada siempre queda en la base. Se mide en m², pues su categoría no determina un espesor. Si existe una capa de suelo tratado o seleccionado de espesor definido, añádela como material.")
+        note = QLabel("Elige un material o escribe uno nuevo. El catálogo fija la unidad de medición. Los riegos (línea amarilla) y la explanada se miden en m² sin espesor. Las demás capas conservan su espesor aunque se midan en m².")
         note.setWordWrap(True)
         editor.addWidget(note)
         clear = QPushButton("Dejar este pavimento sin sección")
@@ -168,21 +179,65 @@ class SectionsDialog(QDialog):
         self.pavement.currentIndexChanged.connect(self.switch_section)
 
     def read_rows(self):
-        return [(self.table.item(i, 1).text() if self.table.item(i, 1) else "",
-                 self.table.item(i, 2).text() if self.table.item(i, 2) else "")
+        return [(self.table.cellWidget(i, 1).currentText(), self.table.item(i, 2).text())
                 for i in range(self.table.rowCount())]
+
+    def rows_with_units(self):
+        return [(n, t, self.table.cellWidget(i, 3).currentText()) for i, (n, t) in enumerate(self.read_rows())]
+
+    def sync_rule(self, i):
+        combo = self.table.cellWidget(i, 1)
+        units = self.table.cellWidget(i, 3)
+        name = canonical(combo.currentText())
+        unit, physical = rule(name, units.currentText())
+        units.blockSignals(True)
+        units.setCurrentText(unit)
+        units.setEnabled(name not in CATALOG)
+        units.blockSignals(False)
+        item = self.table.item(i, 2)
+        blocked = self.table.blockSignals(True)
+        if not physical:
+            item.setText("—")
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+        else:
+            if item.text() == "—":
+                item.setText("")
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
+        self.table.blockSignals(blocked)
+        if not blocked:
+            self.update_preview()
 
     def set_rows(self, rows, selected=-1):
         self.table.blockSignals(True)
+        self.table.setRowCount(0)
         self.table.setRowCount(len(rows))
-        for i, (material, thickness) in enumerate(rows):
+        for i, row in enumerate(rows):
+            material, thickness = row[:2]
             order = QTableWidgetItem(str(i+1))
             order.setFlags(order.flags() & ~Qt.ItemFlag.ItemIsEditable)
             order.setBackground(QColor(COLORS[i % len(COLORS)]))
             order.setForeground(QColor("#101927"))
             self.table.setItem(i, 0, order)
-            self.table.setItem(i, 1, QTableWidgetItem(str(material)))
+            combo = QComboBox()
+            combo.setEditable(True)
+            combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+            combo.addItems(list(CATALOG))
+            combo.setCurrentIndex(-1)
+            combo.setEditText(material)
+            combo.lineEdit().setPlaceholderText("Seleccionar o escribir material…")
+            combo.setMinimumContentsLength(12)
+            combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            self.table.setCellWidget(i, 1, combo)
             self.table.setItem(i, 2, QTableWidgetItem(str(thickness)))
+            units = QComboBox()
+            units.addItems(["m³", "m²"])
+            units.setCurrentText(row[2] if len(row) > 2 else "m³")
+            self.table.setCellWidget(i, 3, units)
+            self.table.setRowHeight(i, 42)
+            self.sync_rule(i)
+            combo.activated.connect(lambda _, index=i: self.table.selectRow(index))
+            combo.currentTextChanged.connect(lambda _, index=i: self.sync_rule(index))
+            units.currentTextChanged.connect(self.update_preview)
         if 0 <= selected < len(rows):
             self.table.selectRow(selected)
         self.table.blockSignals(False)
@@ -193,18 +248,19 @@ class SectionsDialog(QDialog):
         self.current_key = key
         section = self.sections.get(key)
         self.subgrade.setCurrentIndex(self.subgrade.findData(section["subgrade"]) if section else 0)
-        rows = [(layer["material"], str(layer["thickness_m"]).replace(".", ","))
-                for layer in section["layers"]] if section else []
+        rows = [(name, str(t).replace(".", ",") if t is not None else "", unit)
+                for name, unit, t in map(layer_values, section["layers"])] if section else []
         self.set_rows(rows)
         self.loading = False
         self.update_preview()
 
     def draft_section(self):
-        rows = self.read_rows()
+        rows = self.rows_with_units()
         subgrade = self.subgrade.currentData()
         if not rows and not subgrade:
             return None
-        section = {"layers": [{"material": name.strip(), "thickness_m": parse_thickness(t)} for name, t in rows],
+        section = {"layers": [{"material": canonical(name), "thickness_m": parse_thickness(t) if rule(name)[1] else None,
+                               "unit": rule(name, unit)[0]} for name, t, unit in rows],
                    "subgrade": subgrade}
         validate_section(section)
         return section
@@ -233,29 +289,29 @@ class SectionsDialog(QDialog):
         self.load_section(key)
 
     def add_layer(self):
-        rows = self.read_rows()
+        rows = self.rows_with_units()
         rows.append(("", ""))
         self.set_rows(rows, len(rows)-1)
         self.table.setCurrentCell(len(rows)-1, 1)
-        self.table.editItem(self.table.item(len(rows)-1, 1))
+        self.table.cellWidget(len(rows)-1, 1).setFocus()
 
     def duplicate_layer(self):
         i = self.table.currentRow()
-        rows = self.read_rows()
+        rows = self.rows_with_units()
         if 0 <= i < len(rows):
             rows.insert(i+1, rows[i])
             self.set_rows(rows, i+1)
 
     def remove_layer(self):
         i = self.table.currentRow()
-        rows = self.read_rows()
+        rows = self.rows_with_units()
         if 0 <= i < len(rows):
             rows.pop(i)
             self.set_rows(rows, min(i, len(rows)-1))
 
     def move_layer(self, step):
         i = self.table.currentRow()
-        rows = self.read_rows()
+        rows = self.rows_with_units()
         other = i+step
         if 0 <= i < len(rows) and 0 <= other < len(rows):
             rows[i], rows[other] = rows[other], rows[i]
@@ -281,7 +337,7 @@ class SectionsDialog(QDialog):
         self.defined_label.setText(f"{defined}/{len(self.settings.pavement_keys())} definidas")
         self.stats.setText(f"Superficie confirmada: {format_num(area)} m²\n"
                            f"Espesor total: {format_num(thickness, 4)} m\n"
-                           f"Volumen de capas: {format_num(area*thickness if thickness is not None else None)} m³")
+                           f"Volumen geométrico: {format_num(area*thickness if thickness is not None else None)} m³")
 
     def accept(self):
         if self.commit_current():
@@ -296,13 +352,13 @@ class MeasurementsDialog(QDialog):
         self.measurements = m = measure(analysis)
         self.export_requested = False
         root = QVBoxLayout(self)
-        summary = QLabel(f"Superficie confirmada: {format_num(m.area)} m²    |    Volumen de capas definidas: {format_num(m.volume)} m³")
+        summary = QLabel(f"Superficie confirmada: {format_num(m.area)} m²    |    Volumen geométrico definido: {format_num(m.volume)} m³")
         summary.setStyleSheet("font-weight:700;font-size:16px")
         summary.setWordWrap(True)
         root.addWidget(summary)
         note = QLabel(f"Sin sección: {format_num(m.missing_area)} m² ({m.missing_count} recintos) · {m.pending_count} recintos pendientes de confirmar. "
                       + ("" if m.verified else "Límite global sin verificar. ")
-                      + "Volumen teórico = superficie en planta × espesor. La explanada se mide en m².")
+                      + "El volumen geométrico incluye todas las capas con espesor. Para presupuesto usa la columna Medición, según la unidad de cada partida.")
         note.setWordWrap(True)
         root.addWidget(note)
         tabs = QTabWidget()
@@ -324,9 +380,9 @@ class MeasurementsDialog(QDialog):
         table("Por calle y pavimento", ["Calle", "Pavimento", "Recintos", "m²", "Explanada", "Espesor (m)", "m³", "Estado"],
               [(r.street or "Sin calle", r.pavement, r.count, format_num(r.area),
                 r.subgrade or "—", format_num(r.thickness, 4), format_num(r.volume), "Sin sección" if r.thickness is None else "Definida") for r in m.surfaces])
-        table("Desglose de capas", ["Calle", "Pavimento", "Orden", "Material", "Espesor (m)", "m²", "m³"],
+        table("Desglose de capas", ["Calle", "Pavimento", "Orden", "Material", "Espesor (m)", "Unidad", "Medición"],
               [(r.street or "Sin calle", r.pavement, r.order, r.material, format_num(r.thickness, 4),
-                format_num(r.area), format_num(r.volume)) for r in m.layers])
+                r.unit, format_num(r.quantity)) for r in m.layers])
         table("Total por material", ["Ámbito", "Calle", "Material", "Unidad", "Medición"],
               [(r.scope, r.street or ("Sin calle" if r.scope == "Calle" else "—"), r.material, r.unit, format_num(r.quantity)) for r in m.materials])
         buttons = QHBoxLayout()

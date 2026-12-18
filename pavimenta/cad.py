@@ -225,7 +225,7 @@ def load_drawing(path, settings, oda_path="", document=None):
     return Drawing(Path(path).resolve(), lines, list(dict.fromkeys(warnings)), layers, units)
 
 
-def export_hatches(analysis, destination, source=None, oda_path="", include_unreviewed=False, pattern="SOLID", scale=1.0, angle=45.0, include_curbs=True, include_street_groups=True):
+def export_hatches(analysis, destination, source=None, oda_path="", include_unreviewed=False, pattern="SOLID", scale=1.0, angle=45.0, include_curbs=True, include_street_groups=True, manual_only=False):
     """Overlay by default: safe to insert at 0,0,0 in the untouched Civil 3D file."""
     destination = Path(destination).resolve()
     if destination.suffix.lower() not in {".dxf", ".dwg"}:
@@ -235,7 +235,10 @@ def export_hatches(analysis, destination, source=None, oda_path="", include_unre
     selected = [f for f in analysis.faces if f.material not in {"SIN ASIGNAR", "EXCLUIR"}
                 and (f.confirmed or include_unreviewed)]
     selected_curbs = [c for c in analysis.curbs if c.enabled and c.confirmed] if include_curbs else []
-    if selected_curbs and not current(analysis):
+    if manual_only:
+        from .curbs import manual_active
+        selected_curbs = [c for c in selected_curbs if manual_active(c)]
+    if selected_curbs and not manual_only and not current(analysis):
         raise ValueError("Los pavimentos han cambiado. Actualiza los bordillos y revísalos antes de exportar.")
     if not selected and not selected_curbs:
         raise ValueError("No hay recintos confirmados para exportar. Asigna o confirma los pavimentos en la vista previa.")

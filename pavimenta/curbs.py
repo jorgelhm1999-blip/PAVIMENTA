@@ -130,3 +130,63 @@ def split(curb, point):
     return [Curb(substring(curb.geometry, a, b), curb.kind, curb.confirmed,
                  curb.enabled, True, curb.reason)
             for a, b in ((0, distance), (distance, curb.geometry.length))]
+
+
+MANUAL_TYPES = ("III", "IV", "VI")
+
+
+def manual_active(c):
+    return c.kind in MANUAL_TYPES and c.manual and c.enabled and c.confirmed
+
+
+def manual_lengths(analysis):
+    return {kind: math.fsum(c.geometry.length for c in analysis.curbs
+                            if c.kind == kind and manual_active(c)) * analysis.settings.meters_per_unit
+            for kind in MANUAL_TYPES}
+
+
+def selectable_lines(analysis):
+    """Stop at actual source ends and intersections, not at every tessellated vertex."""
+    from .geometry import precision_grid
+    network = union_all([line.geometry for line in analysis.lines], grid_size=precision_grid(analysis.settings))
+    # A closed CAD polyline may represent a whole block. Keep native circular
+    # runs together, but let users mark individual straight sides and arcs.
+    grid = precision_grid(analysis.settings)
+    from shapely import set_precision
+    from shapely.geometry import Point
+    def vertex(xy):
+        return set_precision(Point(xy), grid).coords[0]
+    centers = {}
+    for line in analysis.lines:
+        for a, b, center in line.arcs:
+            start, end = vertex(a), vertex(b)
+            centers[start, end] = centers[end, start] = center
+    segments = []
+    for line in line_parts(network):
+        coords = list(line.coords)
+        start = 0
+        for i in range(1, len(coords)-1):
+            a, b, c = coords[i-1:i+2]
+            left, right = centers.get((a,b)), centers.get((b,c))
+            if left is not None and left == right:
+                continue
+            if left is None and right is None:
+                ab = b[0]-a[0], b[1]-a[1]
+                bc = c[0]-b[0], c[1]-b[1]
+                angle = math.atan2(abs(ab[0]*bc[1]-ab[1]*bc[0]), ab[0]*bc[0]+ab[1]*bc[1])
+                if angle < math.radians(25):
+                    continue
+            segments.append(LineString(coords[start:i+1]))
+            start = i
+        segments.append(LineString(coords[start:]))
+    return segments
+
+
+def free_segment(source, point, rows):
+    """Only take the unmarked connected part under the cursor."""
+    occupied = [c.geometry for c in rows if manual_active(c) and c.geometry.intersects(source)]
+    if not occupied:
+        return source
+    projected = source.interpolate(source.project(point))
+    free = line_parts(source.difference(union_all(occupied)))
+    return next((part for part in free if part.length > 1e-8 and part.distance(projected) < 1e-7), None)
