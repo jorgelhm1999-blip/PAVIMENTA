@@ -387,7 +387,7 @@ class MeasurementsDialog(QDialog):
               [(r.scope, r.street or ("Sin calle" if r.scope == "Calle" else "—"), r.material, r.unit, format_num(r.quantity)) for r in m.materials])
         buttons = QHBoxLayout()
         buttons.addStretch()
-        export = QPushButton("Exportar mediciones (CSV)…")
+        export = QPushButton("Exportar mediciones (Excel)…")
         export.setObjectName("primary")
         export.clicked.connect(self.request_export)
         buttons.addWidget(export)

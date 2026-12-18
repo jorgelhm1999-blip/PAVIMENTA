@@ -1,4 +1,5 @@
-V17 · Bordillo tipo II y slurry rojo
+V18 · Excel de mediciones por calle
 
-- Bordillo tipo II disponible en el selector manual, con marcado y desmarcado, división, deshacer, guardado del proyecto y exportación a la capa BORDILLO_II. Su longitud se suma a las mediciones del proyecto en metros, sin reparto por calles.
-- Slurry rojo óxido férrico disponible en el catálogo de secciones constructivas. Se mide en m², sin espesor ni aportación al volumen, igual que los riegos ECI y ECR-1.
+- Nuevo libro Excel (.xlsx) con mediciones agrupadas por calle, material y unidad; detalle de cada capa por pavimento, superficie y espesor; control de superficies y secciones pendientes; y total de materiales del proyecto.
+- Las cantidades respetan las unidades de obra (m², m³ y metros lineales para bordillos en el total general). Los recintos sin calle se mantienen identificados y no se inventan mediciones de capas sin sección.
+- Exportación desde Mediciones m² / m³ o junto al CAD; se conserva la opción CSV.

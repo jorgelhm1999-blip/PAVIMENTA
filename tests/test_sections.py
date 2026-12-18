@@ -144,3 +144,48 @@ def test_manual_source_candidates_preserve_native_circle_and_split_block_sides(t
     assert len(candidates)==5
     assert sum(c.is_ring for c in candidates)==1
     assert all(c.length==pytest.approx(10) for c in candidates if not c.is_ring)
+
+
+def test_excel_workbook_street_quantities_detail_and_project_totals(tmp_path):
+    from openpyxl import load_workbook
+    from shapely.geometry import LineString
+    from pavimenta.curbs import Curb
+    from pavimenta.measurements_xlsx import write_workbook
+
+    a = make_analysis()
+    a.settings.sections["CALZADA"] = section("E2",
+        ("AC22 BIN 50/70 S", .08), ("Riego de adherencia ECR-1", None),
+        ("Base de hormigón HM-20", .2), ("Zahorra artificial", .25))
+    a.settings.sections["ACERA"] = section("E1",
+        ("Slurry rojo óxido férrico", None), ("Zahorra artificial", .15))
+    # One confirmed assigned section with no street; another still has no section.
+    a.faces[3].street = ""
+    a.settings.sections["PAV_juegos"] = section("E3", ("=Material personalizado", .04))
+    a.curbs = [Curb(LineString([(0, 0), (10000, 0)]), "II", True, True, True, "Manual")]
+    a.settings.validate()
+    wb = load_workbook(write_workbook(measure(a), tmp_path/"mediciones.xlsx"))
+    assert wb.sheetnames == ["Mediciones por calle", "Desglose de capas", "Superficies", "Total proyecto"]
+
+    def rows(name):
+        return list(wb[name].iter_rows(min_row=7, values_only=True))
+
+    by_street = {(street, material, unit): quantity for street, material, unit, quantity in rows("Mediciones por calle")}
+    assert by_street["Calle Norte", "Zahorra artificial", "m³"] == pytest.approx(40)
+    assert by_street["Calle Sur", "Zahorra artificial", "m³"] == pytest.approx(25)
+    assert by_street["Calle Norte", "AC22 BIN 50/70 S", "m²"] == 100
+    assert by_street["Calle Norte", "Slurry rojo óxido férrico", "m²"] == 100
+    assert by_street["Calle Norte", "Riego de adherencia ECR-1", "m²"] == 100
+    assert by_street["Sin calle", "=Material personalizado", "m³"] == 4
+    assert by_street["Sin calle", "Explanada compactada E3", "m²"] == 100
+    assert not any(unit == "m" for _, _, unit in by_street)
+    detail = rows("Desglose de capas")
+    assert ("Calle Norte", "Calzada", 1, "AC22 BIN 50/70 S", .08, 100, "m²", 100) in detail
+    assert any(r[3] == "Slurry rojo óxido férrico" and r[4] is None for r in detail)
+    assert any(r[-1] == "Sin sección" and r[-2] is None and r[3] == 100 for r in rows("Superficies"))
+    totals = {(material, unit): quantity for material, unit, quantity in rows("Total proyecto")}
+    assert totals["Zahorra artificial", "m³"] == pytest.approx(65)
+    assert totals["Bordillo tipo II", "m"] == 10
+    for ws in wb:
+        assert ws.freeze_panes == "B7" and ws.tables
+        assert all(cell.data_type != "f" for row in ws for cell in row)
+    wb.close()

@@ -34,6 +34,7 @@ from .snapping import SnapIndex
 from .manual_curbs import ManualCurbs
 from .sections import measure, total_thickness, report_paths, write_reports
 from .sections_ui import SectionsDialog, MeasurementsDialog
+from .measurements_xlsx import write_workbook
 
 
 STYLE = """
@@ -1280,21 +1281,25 @@ class MainWindow(QMainWindow):
         dialog = MeasurementsDialog(self.analysis, self)
         if not dialog.exec() or not dialog.export_requested:
             return
-        default = self.source.with_name(self.source.stem + "_mediciones.csv")
-        path, _ = QFileDialog.getSaveFileName(self, "Guardar mediciones", str(default), "CSV para Excel (*.csv)")
+        default = self.source.with_name(self.source.stem + "_mediciones.xlsx")
+        path, selected_filter = QFileDialog.getSaveFileName(self, "Guardar mediciones", str(default), "Libro Excel (*.xlsx);;Informes CSV (*.csv)")
         if not path:
             return
-        path = Path(path).with_suffix(".csv")
-        paths = report_paths(path)
+        as_csv = "CSV" in selected_filter
+        path = Path(path).with_suffix(".csv" if as_csv else ".xlsx")
+        paths = report_paths(path) if as_csv else (path,)
         for report in paths[1:]:
             if report.exists() and QMessageBox.question(self, "Informe existente", f"¿Reemplazar también {report.name}?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
         try:
-            write_reports(dialog.measurements, path)
+            if as_csv:
+                write_reports(dialog.measurements, path)
+            else:
+                write_workbook(dialog.measurements, path)
         except Exception as exc:
             self.error(str(exc))
             return
-        QMessageBox.information(self, "Mediciones guardadas", "Informes CSV:\n" + "\n".join(str(p) for p in paths))
+        QMessageBox.information(self, "Mediciones guardadas", "Informes guardados:\n" + "\n".join(str(p) for p in paths))
 
     def edit_pavement_names(self):
         dialog = QDialog(self)
@@ -1836,7 +1841,7 @@ class MainWindow(QMainWindow):
         include_groups = QCheckBox("Agrupar sombreados por calles en CAD")
         include_groups.setChecked(False)
         form.addRow(include_groups)
-        include_measurements = QCheckBox("Incluir informes de secciones y mediciones")
+        include_measurements = QCheckBox("Incluir Excel de mediciones y CSV de secciones")
         include_measurements.setChecked(True)
         form.addRow(include_measurements)
         metrics = measure(self.analysis)
@@ -1860,7 +1865,8 @@ class MainWindow(QMainWindow):
         # File dialogs already confirm overwriting CAD; confirm the companion too.
         csv_path = path.with_suffix(".csv")
         section_csv_path = path.with_name(path.stem + "_secciones.csv")
-        reports = [csv_path] + (list(report_paths(section_csv_path)) if include_measurements.isChecked() else [])
+        workbook_path = path.with_name(path.stem + "_mediciones.xlsx")
+        reports = [csv_path] + ([workbook_path, *report_paths(section_csv_path)] if include_measurements.isChecked() else [])
         for report in reports:
             if report.exists() and QMessageBox.question(self, "Informe existente", f"¿Reemplazar también {report.name}?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
                 return
@@ -1872,6 +1878,7 @@ class MainWindow(QMainWindow):
             try:
                 self.write_csv(csv_path)
                 if with_measurements:
+                    write_workbook(metrics, workbook_path)
                     write_reports(metrics, section_csv_path)
                 return count, None
             except Exception as exc:
@@ -1879,7 +1886,7 @@ class MainWindow(QMainWindow):
         def done(result):
             count, csv_error = result
             message = f"{count} sombreados y {manual_count} bordillos manuales exportados a:\n{path}"
-            message += f"\n\nNo se pudo guardar algún CSV: {csv_error}" if csv_error else "\n\nInformes:\n" + "\n".join(str(p) for p in reports)
+            message += f"\n\nNo se pudo guardar algún informe: {csv_error}" if csv_error else "\n\nInformes:\n" + "\n".join(str(p) for p in reports)
             QMessageBox.information(self, "Exportación terminada", message)
             self.statusBar().showMessage(f"Exportados {count} sombreados y {manual_count} bordillos. El origen se conserva.")
         self.busy(action, done, "Creando sombreados…")

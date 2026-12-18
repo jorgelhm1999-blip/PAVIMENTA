@@ -126,6 +126,8 @@ def run(marker):
         # Current user interface and section quantities must also work in the frozen build.
         from .sections_ui import SectionsDialog
         from .sections import measure, write_reports
+        from .measurements_xlsx import write_workbook
+        from openpyxl import load_workbook
         active = MainWindow()
         active.source, active.drawing, active.analysis, active.settings = source, drawing, analysis, settings
         active.refresh(fit=True)
@@ -142,6 +144,9 @@ def run(marker):
         expected = sum(analysis.area(f)*.25 for f in analysis.faces if f.material == "CALZADA" and f.shaded)
         assert expected > 0 and abs(reports.volume - expected) < 1e-8
         assert all(p.is_file() for p in write_reports(reports, Path(folder)/"secciones.csv"))
+        workbook = load_workbook(write_workbook(reports, Path(folder)/"mediciones.xlsx"))
+        assert workbook["Mediciones por calle"]["D7"].data_type == "n"
+        workbook.close()
         export_hatches(analysis, Path(folder)/"pavimentos_solos.dxf", source, include_curbs=False, include_street_groups=False)
         assert not any(e.dxf.layer.startswith("BORDILLO_") for e in ezdxf.readfile(Path(folder)/"pavimentos_solos.dxf").modelspace())
         active.manual.activate("MARK")
